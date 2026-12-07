@@ -1,6 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Play, RotateCcw, X } from 'lucide-react';
-import { PixelCard } from '@librechat/client';
 import type { Snake, Vector2D } from 'snake-game-engine';
 import { useLocalize } from '~/hooks';
 
@@ -9,8 +8,8 @@ const directions: Record<string, Vector2D> = {
   ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 },
 };
 
-export default function Waiting({ width, height, progress }: {
-  width: string; height: string; progress: number;
+export default function Waiting({ width, height }: {
+  width: string; height: string;
 }) {
   const localize = useLocalize();
   const pattern = useId();
@@ -88,9 +87,25 @@ export default function Waiting({ width, height, progress }: {
         }
       }}>
       {mode === 'idle' ? <>
-        <div className="absolute inset-0 motion-reduce:hidden" aria-hidden="true">
-          <PixelCard noFocus variant="default" progress={progress} randomness={0.6} width={width} height={height} />
-        </div>
+        <svg aria-hidden="true" width="100%" height="100%" className="text-text-secondary absolute inset-0">
+          <defs>
+            <pattern id={pattern} width="10" height="10" patternUnits="userSpaceOnUse">
+              <circle cx="5" cy="5" r="1.4" fill="white" />
+            </pattern>
+            <mask id={`${pattern}-dots`}><rect width="100%" height="100%" fill={`url(#${pattern})`} /></mask>
+            <linearGradient id={`${pattern}-wave`} x1="0" x2="1" y1="0" y2=".35">
+              <stop offset="0" stopColor="currentColor" stopOpacity="0" />
+              <stop offset=".5" stopColor="currentColor" />
+              <stop offset="1" stopColor="currentColor" stopOpacity="0" />
+            </linearGradient>
+          </defs>
+          <g mask={`url(#${pattern}-dots)`}>
+            <rect width="100%" height="100%" fill="currentColor" opacity=".38" />
+            <rect width="75%" height="100%" fill={`url(#${pattern}-wave)`} className="motion-reduce:hidden">
+              <animate attributeName="x" values="-75%;100%" dur="3s" repeatCount="indefinite" />
+            </rect>
+          </g>
+        </svg>
         <button type="button" title={play} aria-label={play} onClick={() => setMode('play')}
           className="group absolute inset-0 flex items-end justify-end p-3 focus-visible:ring-2 focus-visible:ring-inset">
           <Play size={16} className="text-text-secondary opacity-60 transition-opacity group-hover:opacity-100" />

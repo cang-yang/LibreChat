@@ -273,7 +273,6 @@ export default function OpenAIImageGen({
           <div ref={containerRef} className="w-full max-w-lg">
             {dimensions.width !== 'auto' && isInProgress && (
               <Waiting
-                progress={progress}
                 width={dimensions.width}
                 height={dimensions.height}
               />

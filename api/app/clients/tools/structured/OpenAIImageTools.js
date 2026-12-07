@@ -16,7 +16,6 @@ const {
 } = require('@librechat/api');
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
 const { getFiles } = require('~/models');
-const { saveBase64Image } = require('~/server/services/Files/process');
 
 // Tool instances can be reconstructed between calls. Never share outputs or retry state across requests/agents.
 const imageTurns = new WeakMap();
@@ -187,6 +186,8 @@ function createOpenAIImageTools(fields = {}) {
     const url = `data:image/${mimeType};base64,${base64Image}`;
     let file;
     try {
+      // File processing loads the tool registry during startup. Resolve the completed export at runtime.
+      const { saveBase64Image } = require('~/server/services/Files/process');
       file = await saveBase64Image(url, {
         req,
         file_id: fileId,

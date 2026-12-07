@@ -83,13 +83,18 @@ function fixture(opts = {}) {
       },
     },
   };
-  const [gen, edit] = load(source, deps, {
+  const filesKey = '~/server/services/Files/process';
+  const initializedFiles = deps[filesKey];
+  deps[filesKey] = {}; // CommonJS exposes partial exports while the file service initializes.
+  const create = load(source, deps, {
     LC_CODEX_IMAGE_CHAT_ENDPOINT: 'New API',
     LC_CODEX_IMAGE_BASE_URL: endpoint,
     IMAGE_GEN_OAI_BASEURL: endpoint,
     IMAGE_GEN_OAI_MODEL: 'gpt-image-2',
     IMAGE_GEN_OAI_API_KEY: 'mock',
-  })({
+  });
+  deps[filesKey] = initializedFiles;
+  const [gen, edit] = create({
     req: { id: 'chat-request-id', user: { id: 'a' } }, isAgent: true,
     imageFiles: [{ file_id: 'reference', source: 'local', filename: 'ref.png', filepath: '/ref.png' }],
   });
