@@ -16,7 +16,12 @@ import {
   GeneratedToolLabelContext,
   toolPanelSpacingClassName,
 } from '../../react/parts/disclosure';
-import { isError, firstErrorLine, hasRenderableOutput } from '../../core/parts/output';
+import {
+  isError,
+  firstErrorLine,
+  hasRenderableOutput,
+  localizeToolOutput,
+} from '../../core/parts/output';
 import useLazyCollapseBody from '../../react/parts/useLazyCollapseBody';
 import { resolveToolCallPhase } from '../../core/parts/toolCallPhase';
 import { isToolCallPreparing } from '../../core/parts/preparation';
@@ -353,7 +358,10 @@ export default function ToolCall({
    *  wrong is the fact the reader needs from that slot, ahead of which server
    *  the call went through. */
   const subtitle = useMemo(() => {
-    const errorLine = phase === 'failed' ? firstErrorLine(output) : '';
+    const errorLine =
+      phase === 'failed'
+        ? firstErrorLine(output, () => localize('com_ui_image_moderation_blocked'))
+        : '';
     if (errorLine.length > 0) {
       return errorLine;
     }
@@ -502,7 +510,12 @@ export default function ToolCall({
       >
         <div className="min-h-0 overflow-hidden" ref={expandRef}>
           {hasInfo && shouldRenderBody && (
-            <div className={INFO_PANEL_CLASS}>{renderInfo({ input: args ?? '', output })}</div>
+            <div className={INFO_PANEL_CLASS}>
+              {renderInfo({
+                input: args ?? '',
+                output: localizeToolOutput(output, () => localize('com_ui_image_moderation_blocked')),
+              })}
+            </div>
           )}
         </div>
       </div>

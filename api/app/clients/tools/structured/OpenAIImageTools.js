@@ -19,6 +19,8 @@ const { getFiles } = require('~/models');
 
 // Tool instances can be reconstructed between calls. Never share outputs or retry state across requests/agents.
 const imageTurns = new WeakMap();
+const moderationBlockedMessage =
+  '[moderation_blocked] The image request was blocked by the provider. Do not repeat this request.';
 
 const imageFailureMessages = {
   unsupported_background: 'The configured image provider cannot generate transparent backgrounds. Do not substitute an opaque image without asking.',
@@ -29,6 +31,7 @@ const imageFailureMessages = {
   rate_limited: 'The image provider is temporarily rate limited.',
   provider_unavailable: 'The image provider could not finish the request. No image was delivered; do not retry on your own.',
   invalid_image: 'The image provider did not return a usable image.',
+  moderation_blocked: moderationBlockedMessage,
   attachment_save_failed: 'An image was returned but could not be saved to the chat.',
   cancelled: 'The image request was cancelled.',
 };
@@ -54,6 +57,7 @@ function providerFailure(operation, error, signal, req) {
   const status = error?.status ?? error?.response?.status;
   const code = error?.error?.code ?? error?.response?.data?.error?.code ?? error?.code;
   const reason = signal?.aborted ? 'cancelled'
+    : status === 400 && code === 'moderation_blocked' ? 'moderation_blocked'
     : code === 'image_generation_failed' ? 'invalid_image'
     : status === 429 ? 'rate_limited'
     : Number.isInteger(status) && status >= 400 && status < 500 && status !== 408
@@ -160,14 +164,19 @@ function createOpenAIImageTools(fields = {}) {
     const actors = imageTurns.get(req) ?? new Map();
     imageTurns.set(req, actors);
     const actor = fields.agentId ?? '';
-    turn = actors.get(actor) ?? { outputs: new Map(), uncertain: false, invalidCalls: 0 };
+    turn = actors.get(actor) ?? { outputs: new Map(), uncertain: false, blocked: false, invalidCalls: 0 };
     actors.set(actor, turn);
   }
-  const stopAfterUncertain = () => [
-    'Error processing tool: A previous image request in this turn may have reached the provider. Do not submit another; tell the user and wait for confirmation in a new message.', {},
+  const stopAfterFailure = () => [
+    turn.blocked ? `Error processing tool: ${moderationBlockedMessage}` :
+      'Error processing tool: A previous image request in this turn may have reached the provider. Do not submit another; tell the user and wait for confirmation in a new message.', {},
   ];
   function upstreamFailure(operation, error, signal) {
     const status = error?.status ?? error?.response?.status;
+    const code = error?.error?.code ?? error?.response?.data?.error?.code ?? error?.code;
+    if (turn && status === 400 && code === 'moderation_blocked') {
+      turn.blocked = true;
+    }
     if (turn && (!Number.isInteger(status) || status >= 500 || status === 408 || signal?.aborted)) {
       turn.uncertain = true;
     }
@@ -231,7 +240,7 @@ function createOpenAIImageTools(fields = {}) {
       if (!prompt) {
         throw new Error('Missing required field: prompt');
       }
-      if (turn?.uncertain) return stopAfterUncertain();
+      if (turn?.blocked || turn?.uncertain) return stopAfterFailure();
       if (isCodex && background === 'transparent') {
         return reportImageFailure('generate', 'unsupported_background', null, req);
       }
@@ -365,7 +374,7 @@ function createOpenAIImageTools(fields = {}) {
       if (!prompt) {
         throw new Error('Missing required field: prompt');
       }
-      if (turn?.uncertain) return stopAfterUncertain();
+      if (turn?.blocked || turn?.uncertain) return stopAfterFailure();
 
       const clientConfig = { ...closureConfig };
       const proxyDispatcher = getProxyDispatcher();

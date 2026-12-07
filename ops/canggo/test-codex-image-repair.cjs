@@ -27,6 +27,7 @@ function fixture(opts = {}) {
     axios: {
       post: async (...args) => {
         calls.edit.push(args);
+        if (opts.editError) throw opts.editError;
         return { data: { data: [{ b64_json: 'abcd' }] } };
       },
     },
@@ -150,6 +151,23 @@ test('edit sends the actual reference as multipart and returns a stored file', a
   assert.equal(form.fields.find(([key]) => key === 'image[]')[1].bytes, 'original reference');
   assert.equal(artifact.persistedCodexImage, file);
   assert.equal(calls.generate.length, 0);
+});
+
+test('blocks all further image calls in the turn after confirmed provider moderation', async () => {
+  const editError = {
+    response: { status: 400, data: { error: { code: 'moderation_blocked', message: 'private detail' } } },
+  };
+  const { calls, gen, edit } = fixture({ editError });
+  const args = { prompt: 'edit an image', image_ids: ['reference'] };
+  const [error] = await edit.invoke(args);
+  assert.match(error, /\[moderation_blocked\]/);
+  assert.doesNotMatch(error, /private detail/);
+  assert.equal(calls.warnings[0][1].reason, 'moderation_blocked');
+  assert.match((await edit.invoke(args))[0], /\[moderation_blocked\]/);
+  assert.match((await gen.invoke({ prompt: 'create another image' }))[0], /\[moderation_blocked\]/);
+  assert.equal(calls.edit.length, 1);
+  assert.equal(calls.generate.length, 0);
+  assert.equal(calls.save.length, 0);
 });
 
 test('missing or unreadable reference never downgrades to text-only generation', async () => {

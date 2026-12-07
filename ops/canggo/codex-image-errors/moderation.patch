@@ -1,0 +1,87 @@
+diff --git a/src/routes/images.ts b/src/routes/images.ts
+index 7c54982..a3be35e 100644
+--- a/src/routes/images.ts
++++ b/src/routes/images.ts
+@@ -43,0 +44,2 @@ import {
++  IMAGE_MODERATION_BLOCKED_CODE,
++  IMAGE_MODERATION_BLOCKED_MESSAGE,
+@@ -60 +62,3 @@ function formatImagesError(status: number, message: string): unknown {
+-      code: isImageFailure
++      code: status === 400 && message === IMAGE_MODERATION_BLOCKED_MESSAGE
++        ? IMAGE_MODERATION_BLOCKED_CODE
++        : isImageFailure
+diff --git a/src/routes/shared/image-generation.ts b/src/routes/shared/image-generation.ts
+index 07e0024..fce1aa1 100644
+--- a/src/routes/shared/image-generation.ts
++++ b/src/routes/shared/image-generation.ts
+@@ -183,0 +184,9 @@ export const IMAGE_GENERATION_EMPTY_RESULT_MESSAGE =
++export const IMAGE_MODERATION_BLOCKED_CODE = "moderation_blocked";
++export const IMAGE_MODERATION_BLOCKED_MESSAGE = "The image request was blocked by the provider's content policy.";
++
++export class ImageModerationBlockedError extends Error {
++  constructor() {
++    super(IMAGE_MODERATION_BLOCKED_MESSAGE);
++    this.name = "ImageModerationBlockedError";
++  }
++}
+@@ -279,0 +289,5 @@ function isRecord(value: unknown): value is Record<string, unknown> {
++function isModerationBlockedImage(value: unknown): boolean {
++  return isRecord(value) && value.type === "image_generation_call" &&
++    value.status === "failed" && isRecord(value.error) && value.error.code === IMAGE_MODERATION_BLOCKED_CODE;
++}
++
+@@ -315,0 +330 @@ export async function collectImageGenerationResponse(options: {
++  let moderationBlocked = false;
+@@ -322,0 +338 @@ export async function collectImageGenerationResponse(options: {
++      moderationBlocked ||= isModerationBlockedImage(event.typed.item);
+@@ -342,0 +359 @@ export async function collectImageGenerationResponse(options: {
++        moderationBlocked ||= response.output.some(isModerationBlockedImage);
+@@ -350,0 +368 @@ export async function collectImageGenerationResponse(options: {
++  if (moderationBlocked) throw new ImageModerationBlockedError();
+diff --git a/src/routes/shared/non-streaming-helpers.ts b/src/routes/shared/non-streaming-helpers.ts
+index 7aace7a..87f5481 100644
+--- a/src/routes/shared/non-streaming-helpers.ts
++++ b/src/routes/shared/non-streaming-helpers.ts
+@@ -27,0 +28 @@ import { logProxyUsage } from "./proxy-usage-log.js";
++import { ImageModerationBlockedError } from "./image-generation.js";
+@@ -103,0 +105 @@ export function planNonStreamingCollectErrorResponse(
++  if (collectErr instanceof ImageModerationBlockedError) return { status: 400, message };
+diff --git a/src/types/codex-events.ts b/src/types/codex-events.ts
+index 3f3a8b9..6f1a351 100644
+--- a/src/types/codex-events.ts
++++ b/src/types/codex-events.ts
+@@ -150,0 +151,2 @@ export interface CodexOutputItemDoneEvent {
++    status?: string;
++    error?: { code: string };
+@@ -565,0 +568,4 @@ export function parseCodexEvent(evt: CodexSSEEvent): TypedCodexEvent {
++              ...(data.item.type === "image_generation_call" && typeof data.item.status === "string"
++                ? { status: data.item.status } : {}),
++              ...(data.item.type === "image_generation_call" && isRecord(data.item.error) &&
++                typeof data.item.error.code === "string" ? { error: { code: data.item.error.code } } : {}),
+diff --git a/tests/e2e/images.test.ts b/tests/e2e/images.test.ts
+index 56ff304..5e008b2 100644
+--- a/tests/e2e/images.test.ts
++++ b/tests/e2e/images.test.ts
+@@ -110,0 +111,22 @@ describe("POST /v1/images/generations", () => {
++  it.each(["item", "terminal"])("returns a safe, non-retryable moderation error from %s", async (placement) => {
++    const blocked = {
++      type: "image_generation_call",
++      status: "failed",
++      error: { code: "moderation_blocked", message: "private upstream detail" },
++    };
++    const upstream = vi.fn(async () => makeTransportResponse(
++      sseChunk("response.created", { response: { id: "resp_blocked" } }) +
++      (placement === "item" ? sseChunk("response.output_item.done", { item: blocked }) : "") +
++      sseChunk("response.completed", {
++        response: { id: "resp_blocked", output: placement === "terminal" ? [blocked] : [] },
++      }),
++    ));
++    setTransportPost(upstream);
++    const res = await imagesRequest({ model: "gpt-image-2", prompt: "fixture" });
++    expect(res.status).toBe(400);
++    const payload = await res.json();
++    expect(payload.error.code).toBe("moderation_blocked");
++    expect(JSON.stringify(payload)).not.toContain("private upstream detail");
++    expect(upstream).toHaveBeenCalledTimes(1);
++  });
++

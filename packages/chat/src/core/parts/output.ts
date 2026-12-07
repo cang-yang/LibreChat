@@ -25,6 +25,14 @@ const PROCESSING_PREFIX = /^Error processing tool:?\s*/i;
 /** Whatever prefix survives the two above, so a peek row does not spend its
  *  one line on the word the red glyph beside it already says. */
 const GENERIC_ERROR_PREFIX = /^Error:\s*/i;
+const IMAGE_MODERATION_PREFIX = 'Error processing tool: [moderation_blocked] ';
+
+export function localizeToolOutput(
+  output: string | null | undefined,
+  imageBlocked: () => string,
+): typeof output {
+  return output?.startsWith(IMAGE_MODERATION_PREFIX) ? `Error: ${imageBlocked()}` : output;
+}
 
 function cleanError(text: string): string {
   let cleaned = stripToolCallErrorPrefix(text).trim();
@@ -106,7 +114,13 @@ export function hasRenderableOutput(raw?: string | null): boolean {
 }
 
 /** The opening line of an error, for a peek row that has one line to spend. */
-export function firstErrorLine(output: string | null | undefined): string {
+export function firstErrorLine(
+  output: string | null | undefined,
+  imageBlocked?: () => string,
+): string {
+  if (imageBlocked && output?.startsWith(IMAGE_MODERATION_PREFIX)) {
+    return imageBlocked();
+  }
   /** Only output that IS an error. A step the run closed as failed, or a
    *  task failed by its status attachment, can carry ordinary output, and
    *  showing that in red as the reason would misreport the failure. */

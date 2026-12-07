@@ -477,7 +477,7 @@ export function getFailedLines(
       (meta.background != null || toolCall.backgrounded ? undefined : toolCall.runStepClosedAt);
     lines.push({
       text: subject ? localize('com_ui_failed_subject', { 0: subject }) : localize('com_ui_failed'),
-      detail: firstErrorLine(toolCall.output),
+      detail: firstErrorLine(toolCall.output, () => localize('com_ui_image_moderation_blocked')),
       iconName: meta.iconName,
       ...(failedAt != null && { failedAt }),
     });

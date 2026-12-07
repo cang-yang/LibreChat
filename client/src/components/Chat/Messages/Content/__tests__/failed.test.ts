@@ -24,6 +24,23 @@ describe('firstErrorLine', () => {
     expect(firstErrorLine('Error processing tool: disk full')).toBe('disk full');
   });
 
+  it('shows the localized moderation reason in an image tool failure', () => {
+    const [line] = getFailedLines(
+      [
+        toPart(
+          {
+            name: 'image_edit_oai',
+            output: 'Error processing tool: [moderation_blocked] blocked upstream',
+          },
+          'image-failure',
+        ),
+      ],
+      localize,
+      [],
+    );
+    expect(line.detail).toBe('com_ui_image_moderation_blocked');
+  });
+
   it('strips a bare error prefix such as schema-validation feedback', () => {
     expect(
       firstErrorLine(
