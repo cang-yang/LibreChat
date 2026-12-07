@@ -448,6 +448,22 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
     expect(groups[0].getAttribute('data-count')).toBe('2');
   });
 
+  it('keeps read previews in their own disclosure while delivering both output images', () => {
+    const content = [makeOwnedToolCall('read_file', 'r'), makeMcpToolCall('s')];
+    renderContentParts({
+      ...baseProps,
+      content,
+      attachments: [
+        imageAttachment('r', 'input.png'),
+        imageAttachment('s', 'first.png'),
+        imageAttachment('s', 'second.png'),
+      ],
+    });
+    const groups = screen.getAllByTestId('attachment-group');
+    expect(groups).toHaveLength(1);
+    expect(groups[0]).toHaveAttribute('data-count', '2');
+  });
+
   it('marks grouped artifacts as history while another response regenerates', () => {
     const content = [makeMcpToolCall('t1'), makeMcpToolCall('t2')];
     const attachments = [imageAttachment('t1'), imageAttachment('t2')];

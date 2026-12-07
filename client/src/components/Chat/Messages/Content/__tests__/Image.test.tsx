@@ -40,23 +40,10 @@ describe('Image', () => {
   });
 
   describe('rendering without dimensions', () => {
-    it('renders with max-h-[45vh] height constraint', () => {
+    it('fits the whole image inside its reserved space without cropping', () => {
       render(<Image {...defaultProps} />);
       const img = screen.getByRole('img');
-      expect(img.className).toContain('max-h-[45vh]');
-    });
-
-    it('renders with max-w-full to prevent landscape clipping', () => {
-      render(<Image {...defaultProps} />);
-      const img = screen.getByRole('img');
-      expect(img.className).toContain('max-w-full');
-    });
-
-    it('renders with w-auto and h-auto for natural aspect ratio', () => {
-      render(<Image {...defaultProps} />);
-      const img = screen.getByRole('img');
-      expect(img.className).toContain('w-auto');
-      expect(img.className).toContain('h-auto');
+      expect(img).toHaveClass('size-full', 'object-contain');
     });
 
     it('does not show skeleton without dimensions', () => {
@@ -64,10 +51,13 @@ describe('Image', () => {
       expect(screen.queryByTestId('skeleton')).not.toBeInTheDocument();
     });
 
-    it('does not apply heightStyle without dimensions', () => {
+    it('keeps the same bounded height before and after decoding', () => {
       render(<Image {...defaultProps} />);
       const button = screen.getByRole('button');
-      expect(button.style.height).toBeFalsy();
+      const reserved = button.style.getPropertyValue('--image-frame-height');
+      expect(reserved).toContain('min(45vh');
+      fireEvent.load(screen.getByRole('img'));
+      expect(button.style.getPropertyValue('--image-frame-height')).toBe(reserved);
     });
   });
 
@@ -80,8 +70,7 @@ describe('Image', () => {
     it('applies computed heightStyle to button', () => {
       render(<Image {...defaultProps} width={1024} height={1792} />);
       const button = screen.getByRole('button');
-      expect(button.style.height).toBeTruthy();
-      expect(button.style.height).toContain('min(45vh');
+      expect(button.style.getPropertyValue('--image-frame-height')).toContain('min(45vh');
     });
 
     it('uses size-full object-contain on image when dimensions provided', () => {

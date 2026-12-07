@@ -222,7 +222,11 @@ type ThreadMessage = {
   messageId: string;
   parentMessageId?: string | null;
   files?: Array<{ file_id?: string }>;
-  attachments?: Array<{ file_id?: string }>;
+  attachments?: Array<{ file_id?: string; toolCallId?: string }>;
+  isCreatedByUser?: boolean;
+  content?: Array<{
+    tool_call?: { id?: string; name?: string; function?: { name?: string } };
+  } | null>;
 };
 
 /** Result of thread data extraction */
@@ -242,6 +246,7 @@ export type ThreadData = {
 export function getThreadData(
   messages: ThreadMessage[],
   parentMessageId: string | null | undefined,
+  generatedImages?: Set<string>,
 ): ThreadData {
   const result: ThreadData = { messageIds: [], fileIds: [] };
 
@@ -285,9 +290,24 @@ export function getThreadData(
       }
     }
     if (message.attachments) {
+      const imageCalls =
+        generatedImages && message.isCreatedByUser === false
+          ? new Set(
+              (message.content ?? []).flatMap((part) => {
+                const call = part?.tool_call;
+                const name = call?.name ?? call?.function?.name;
+                return call?.id && (name === 'image_gen_oai' || name === 'image_edit_oai')
+                  ? [call.id]
+                  : [];
+              }),
+            )
+          : undefined;
       for (const attachment of message.attachments) {
         if (attachment.file_id) {
           fileIdSet.add(attachment.file_id);
+          if (attachment.toolCallId && imageCalls?.has(attachment.toolCallId)) {
+            generatedImages?.add(attachment.file_id);
+          }
         }
       }
     }

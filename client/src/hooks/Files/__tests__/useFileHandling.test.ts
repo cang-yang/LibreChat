@@ -177,13 +177,6 @@ jest.mock('../useSharePointDownload', () => ({
   }),
 }));
 
-jest.mock('../useDelayedUploadToast', () => ({
-  useDelayedUploadToast: jest.fn(() => ({
-    startUploadTimer: jest.fn(),
-    clearUploadTimer: jest.fn(),
-  })),
-}));
-
 jest.mock('~/utils/heicConverter', () => {
   if (mockHeicModuleError) {
     throw mockHeicModuleError;

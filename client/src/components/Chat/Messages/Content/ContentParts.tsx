@@ -73,6 +73,9 @@ const isEmptyTextPart = (part: TMessageContentParts | undefined): boolean => {
 const getToolCallId = (part: TMessageContentParts): string =>
   (part?.[ContentTypes.TOOL_CALL] as Agents.ToolCall | undefined)?.id ?? '';
 
+const ownsReadPreview = (part: TMessageContentParts) =>
+  (part?.[ContentTypes.TOOL_CALL] as Agents.ToolCall | undefined)?.name === 'read_file';
+
 const getPartAgentId = (part: TMessageContentParts): string | undefined =>
   (part as { agentId?: string })?.agentId ??
   (part?.[ContentTypes.TOOL_CALL] as { agentId?: string } | undefined)?.agentId;
@@ -605,7 +608,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
        *  the first-seen record would pin a stale one on screen. */
       const positionOf = new Map<string, number>();
       for (const part of parts) {
-        if (part == null) {
+        if (part == null || ownsReadPreview(part)) {
           continue;
         }
         for (const attachment of attachmentsForPart(part) ?? []) {
@@ -876,6 +879,9 @@ const ContentPartsBody = memo(function ContentPartsBody({
          *  reads them for the sites a web search visited. */
         const seenAttachments = new Set<TAttachment>();
         for (const { part } of group.parts) {
+          if (ownsReadPreview(part)) {
+            continue;
+          }
           for (const attachment of attachmentsForPart(part) ?? []) {
             seenAttachments.add(attachment);
           }

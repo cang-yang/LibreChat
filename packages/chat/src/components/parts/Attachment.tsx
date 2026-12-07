@@ -383,24 +383,11 @@ const TextAttachment = memo(
 );
 
 const ImageAttachment = memo(({ attachment }: { attachment: TAttachment }) => {
-  const [isLoaded, setIsLoaded] = useState(false);
   const renderImage = useMessagePartsHost().renderImage;
   const { width, height, filepath = null } = attachment as TFile & TAttachmentMetadata;
 
-  useEffect(() => {
-    setIsLoaded(false);
-    const timer = setTimeout(() => setIsLoaded(true), 100);
-    return () => clearTimeout(timer);
-  }, [attachment]);
-
   return (
-    <div
-      className={
-        isLoaded
-          ? 'attachment-settle scale-100 subpixel-antialiased opacity-100 transition-all duration-500 ease-out'
-          : 'attachment-settle scale-[0.98] subpixel-antialiased opacity-0 transition-all duration-500 ease-out'
-      }
-    >
+    <div>
       {renderImage({
         altText: attachment.filename ?? '',
         imagePath: filepath ?? '',

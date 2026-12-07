@@ -2586,25 +2586,50 @@ describe('initializeAgent — attachment scoping', () => {
       mockExtractLibreChatParams.mockReturnValueOnce({ resendFiles: false, modelOptions: {} });
       mockGetThreadData.mockImplementationOnce(realUtils.getThreadData);
       const { filterFilesByEndpointRuntimeConfig } = jest.requireMock('~/files');
-      filterFilesByEndpointRuntimeConfig.mockImplementation((_config: unknown, { files }: { files: IMongoFile[] }) => files);
+      filterFilesByEndpointRuntimeConfig.mockImplementation(
+        (_config: unknown, { files }: { files: IMongoFile[] }) => files,
+      );
       const getMessages = jest.fn().mockResolvedValue([
         { messageId: 'first', files: [{ file_id: 'original' }] },
         { messageId: 'next', parentMessageId: 'first', attachments: [{ file_id: 'generated' }] },
         { messageId: 'sibling', parentMessageId: 'first', files: [{ file_id: 'other' }] },
       ]);
-      const getFiles = jest.fn().mockResolvedValue(['original', 'generated'].map((file_id) => ({
-        file_id, user: 'user-1', type: 'image/png', width: 128, height: 128, bytes: 100,
-      })));
-      const result = await initializeAgent({
-        req, res, agent, loadTools, endpointOption: { endpoint: EModelEndpoint.agents },
-        conversationId: 'conv-1', parentMessageId: 'next',
-        allowedProviders: new Set([Providers.OPENAI]), isInitialAgent: true,
-      }, { ...db, getMessages, getFiles });
+      const getFiles = jest.fn().mockResolvedValue(
+        ['original', 'generated'].map((file_id) => ({
+          file_id,
+          user: 'user-1',
+          type: 'image/png',
+          width: 128,
+          height: 128,
+          bytes: 100,
+        })),
+      );
+      const result = await initializeAgent(
+        {
+          req,
+          res,
+          agent,
+          loadTools,
+          endpointOption: { endpoint: EModelEndpoint.agents },
+          conversationId: 'conv-1',
+          parentMessageId: 'next',
+          allowedProviders: new Set([Providers.OPENAI]),
+          isInitialAgent: true,
+        },
+        { ...db, getMessages, getFiles },
+      );
       expect(getMessages.mock.calls[0][0]).toEqual({ conversationId: 'conv-1', user: 'user-1' });
       expect(getFiles.mock.calls[0][0]).toMatchObject({
-        user: 'user-1', $or: [{ file_id: { $in: [] } }, { file_id: { $in: ['generated', 'original'] }, tenantId: null }],
+        user: 'user-1',
+        $or: [
+          { file_id: { $in: [] } },
+          { file_id: { $in: ['generated', 'original'] }, tenantId: null },
+        ],
       });
-      expect(result.tool_resources?.image_edit?.files?.map(f => f.file_id)).toEqual(['generated', 'original']);
+      expect(result.tool_resources?.image_edit?.files?.map((f) => f.file_id)).toEqual([
+        'generated',
+        'original',
+      ]);
       expect(result.requestAttachments ?? []).toEqual([]);
       expect(db.updateFilesUsage).not.toHaveBeenCalled();
     } finally {
@@ -5535,6 +5560,46 @@ describe('initializeAgent — authorized run file snapshots', () => {
     result.agent.endpoint = EModelEndpoint.openAI;
     return result;
   }
+
+  it('queues an edited image from the parent for code without resending it or indexing it', async () => {
+    const { agent, req, loadTools, db } = setup();
+    const file = inputFile({
+      file_id: 'image-1',
+      filename: 'signature.png',
+      filepath: '/images/signature.png',
+      type: 'image/png',
+      context: FileContext.image_generation,
+      metadata: undefined,
+    });
+    (db.getFiles as jest.Mock).mockResolvedValue([file]);
+    mockGetThreadData.mockImplementationOnce(realUtils.getThreadData);
+    const getMessages = jest.fn().mockResolvedValue([
+      {
+        messageId: 'prior',
+        isCreatedByUser: false,
+        content: [{ tool_call: { id: 'edit', name: 'image_edit_oai' } }],
+        attachments: [{ file_id: file.file_id, toolCallId: 'edit' }],
+      },
+    ]);
+    const result = await initializeAgent(
+      {
+        req,
+        agent,
+        loadTools,
+        conversationId: 'chat',
+        parentMessageId: 'prior',
+        allowedProviders: new Set([Providers.OPENAI]),
+        codeEnvAvailable: true,
+        fileSearchAvailable: true,
+      },
+      { ...db, getMessages, getDeferredProvisionFiles: jest.fn().mockResolvedValue([]) },
+    );
+    expect(result.provisionState?.codeEnvFiles.map((f) => f.file_id)).toEqual(['image-1']);
+    expect(result.dynamicToolContextMap?.queued_code_files).toContain('/mnt/data/signature.png');
+    expect(result.requestAttachments).toEqual([]);
+    expect(result.provisionState?.vectorDBFiles ?? []).toEqual([]);
+    expect(file.metadata).toBeUndefined();
+  });
 
   it('hydrates TXT, Office and subsequent TXT through cached production MIME policy before inspection', async () => {
     const { assertModelBoundContent } = jest.requireActual<

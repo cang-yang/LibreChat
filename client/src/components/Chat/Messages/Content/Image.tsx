@@ -4,8 +4,6 @@ import { apiBaseUrl } from 'librechat-data-provider';
 import { DialogImage } from '@librechat/chat/components';
 import { cn, toAbsoluteFilePath } from '~/utils';
 
-/** Max display height for chat images (Tailwind JIT class) */
-export const IMAGE_MAX_H = 'max-h-[45vh]' as const;
 /** Matches the `max-w-lg` Tailwind class on the wrapper button (32rem = 512px at 16px base) */
 const IMAGE_MAX_W_PX = 512;
 
@@ -20,8 +18,8 @@ export function _resetImageCaches(): void {
   paintedUrls.clear();
 }
 
-function computeHeightStyle(w: number, h: number): React.CSSProperties {
-  return { height: `min(45vh, ${(h / w) * 100}vw, ${(h / w) * IMAGE_MAX_W_PX}px)` };
+function computeHeight(w: number, h: number): string {
+  return `min(45vh, ${(h / w) * 100}vw, ${(h / w) * IMAGE_MAX_W_PX}px)`;
 }
 
 const Image = ({
@@ -92,7 +90,7 @@ const Image = ({
 
   const dims = width && height ? { width, height } : dimensionCache.get(absoluteImageUrl);
   const hasDimensions = !!(dims?.width && dims?.height);
-  const heightStyle = hasDimensions ? computeHeightStyle(dims.width, dims.height) : undefined;
+  const frameHeight = hasDimensions ? computeHeight(dims.width, dims.height) : computeHeight(4, 3);
   const showSkeleton = hasDimensions && !paintedUrls.has(absoluteImageUrl);
 
   return (
@@ -104,23 +102,18 @@ const Image = ({
         aria-haspopup="dialog"
         onClick={() => setIsOpen(true)}
         className={cn(
-          'border-border-light text-text-secondary-alt relative mt-1 w-full max-w-lg cursor-pointer overflow-hidden rounded-lg border shadow-md transition-shadow',
+          'border-border-light text-text-secondary-alt relative mt-1 h-(--image-frame-height) w-full max-w-lg cursor-pointer overflow-hidden rounded-lg border shadow-md transition-shadow',
           'focus-visible:ring-text-primary focus-visible:ring-offset-surface-primary focus:outline-hidden focus-visible:ring-2 focus-visible:ring-offset-2',
           className,
         )}
-        style={heightStyle}
+        style={{ '--image-frame-height': frameHeight } as React.CSSProperties}
       >
         {showSkeleton && <Skeleton className="absolute inset-0" aria-hidden="true" />}
         <img
           alt={altText}
           src={absoluteImageUrl}
           onLoad={() => paintedUrls.add(absoluteImageUrl)}
-          className={cn(
-            'relative block text-transparent',
-            hasDimensions
-              ? 'size-full object-contain'
-              : cn('h-auto w-auto max-w-full', IMAGE_MAX_H),
-          )}
+          className="relative block size-full object-contain text-transparent"
         />
       </button>
       <DialogImage

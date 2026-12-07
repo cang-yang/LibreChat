@@ -72,7 +72,6 @@ export default function ReadFileCall({
   args,
   output = '',
   attachments,
-  hideAttachments = false,
   onExpand,
 }: {
   toolCallId?: string;
@@ -83,7 +82,6 @@ export default function ReadFileCall({
   args?: string | Record<string, unknown>;
   output?: string;
   attachments?: TAttachment[];
-  hideAttachments?: boolean;
   onExpand?: () => void;
 }) {
   const localize = useLocalize();
@@ -100,7 +98,8 @@ export default function ReadFileCall({
       initialProgress,
       isSubmitting,
       output,
-      hasInput: !!filePath,
+      hasInput: !!filePath || !!attachments?.length,
+      keepRow: !!attachments?.length,
       panelReady: output.length > 0,
       keepLabelRow: intent != null,
       onExpand,
@@ -138,7 +137,7 @@ export default function ReadFileCall({
                 aria-hidden="true"
               />
             }
-            hasInput={!!filePath || hasOutput}
+            hasInput={!!filePath || hasOutput || !!attachments?.length}
             isExpanded={showCode}
           />
         </div>
@@ -163,11 +162,9 @@ export default function ReadFileCall({
               </pre>
             </div>
           )}
+          {showCode && !!attachments?.length && <AttachmentGroup attachments={attachments} />}
         </div>
       </div>
-      {!hideAttachments && attachments && attachments.length > 0 && (
-        <AttachmentGroup attachments={attachments} />
-      )}
     </>
   );
 }

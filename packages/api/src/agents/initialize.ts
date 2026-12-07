@@ -4,6 +4,7 @@ import {
   Tools,
   Constants,
   ErrorTypes,
+  FileContext,
   EModelEndpoint,
   EToolResources,
   canToolResourceConsume,
@@ -145,6 +146,7 @@ import { filterFilesByEndpointRuntimeConfig } from '~/files';
 import { isFatalAgentInitializationError } from './errors';
 import { assertToolOptionsWithinLimits } from './options';
 import { hasActiveFilePolicy } from '../protection/files';
+import { isCodexImageRoute } from '../tools/toolkits/oai';
 import { resolveAgentCodeExecution } from '~/code/agent';
 import { hasActiveFileFieldPolicy } from '~/protection';
 import { applyBackgroundToolCalls } from './background';
@@ -156,7 +158,6 @@ import { generateArtifactsPrompt } from '~/prompts';
 import { getAgentInferencePolicy } from './input';
 import { getProviderConfig } from '~/endpoints';
 import { primeResources } from './resources';
-import { isCodexImageRoute } from '../tools/toolkits/oai';
 import { pinAgentModel } from './pin';
 
 /**
@@ -1736,6 +1737,7 @@ export async function initializeAgent(
     !!requestFileOwnerScope && isCodexImageRoute() && effectiveToolNames.includes('image_gen_oai');
   let branchReferenceIds: string[] = [];
   let branchImages: IMongoFile[] = [];
+  const generatedCodeImageIds = new Set<string>();
 
   if (
     authorizedRunFiles === undefined &&
@@ -1772,8 +1774,12 @@ export async function initializeAgent(
           db.getConvoFiles(conversationId)),
       needsThreadWalk && getThreadMessages
         ? getThreadMessages(
-            wantsImageRefs ? { conversationId, user: requestFileOwnerId } : { conversationId },
-            'messageId parentMessageId files attachments',
+            wantsImageRefs || wantsCodeFiles
+              ? { conversationId, user: requestFileOwnerId }
+              : { conversationId },
+            wantsCodeFiles
+              ? 'messageId parentMessageId files.file_id attachments.file_id attachments.toolCallId isCreatedByUser content.tool_call.id content.tool_call.name content.tool_call.function.name'
+              : 'messageId parentMessageId files attachments',
           )
         : null,
     ]);
@@ -1787,7 +1793,11 @@ export async function initializeAgent(
      *  this layer. */
     const threadFileIds =
       threadMessages && threadMessages.length > 0
-        ? getThreadData(threadMessages, threadAnchor).fileIds
+        ? getThreadData(
+            threadMessages,
+            threadAnchor,
+            wantsCodeFiles ? generatedCodeImageIds : undefined,
+          ).fileIds
         : undefined;
     if (wantsImageRefs && threadFileIds) {
       branchReferenceIds = threadFileIds;
@@ -1870,9 +1880,14 @@ export async function initializeAgent(
     /* Ids only: these are hydrated with the request's own files below so the same
      * content policy applies before their bytes can reach the Code API or RAG. They
      * are kept out of the delivery set, not out of inspection. */
-    deferredProvisionFileIds = deferredFiles
-      .map((file) => file.file_id)
-      .filter((fileId): fileId is string => typeof fileId === 'string');
+    deferredProvisionFileIds = [
+      ...new Set([
+        ...deferredFiles
+          .map((file) => file.file_id)
+          .filter((id): id is string => typeof id === 'string'),
+        ...generatedCodeImageIds,
+      ]),
+    ];
 
     const allToolFiles = toolFiles.concat(codeGeneratedFiles, userCodeFiles);
     const snapshotFileIds = new Set(requestFileIds);
@@ -1908,27 +1923,53 @@ export async function initializeAgent(
             ? {
                 $or: [
                   { file_id: { $in: snapshotFileIds } },
-                  { file_id: { $in: branchReferenceIds }, type: /^image\//, tenantId: requestFileOwnerScope.tenantId ?? null },
+                  {
+                    file_id: { $in: branchReferenceIds },
+                    type: /^image\//,
+                    tenantId: requestFileOwnerScope.tenantId ?? null,
+                  },
                 ],
               }
             : { file_id: { $in: snapshotFileIds } }),
           user: requestFileOwnerScope.userId,
-          ...(requestFileOwnerScope.tenantId != null && {
-            tenantId: requestFileOwnerScope.tenantId,
-          }),
+          ...(generatedCodeImageIds.size > 0
+            ? { tenantId: requestFileOwnerScope.tenantId ?? null }
+            : requestFileOwnerScope.tenantId != null && {
+                tenantId: requestFileOwnerScope.tenantId,
+              }),
         },
         {},
         {},
       )) as IMongoFile[] | null) ?? [];
     const hydratedFilesById = new Map(
-      hydratedFiles.map((file) => [file.file_id, file]),
+      hydratedFiles.map((file) => {
+        // A produced image has no upload chooser. Grant code-only delivery for
+        // this turn, using the producing call on the authenticated parent chain.
+        if (
+          generatedCodeImageIds.has(file.file_id) &&
+          file.context === FileContext.image_generation &&
+          file.type?.startsWith('image/') &&
+          String(file.user) === requestFileOwnerScope.userId &&
+          (file.tenantId ?? null) === (requestFileOwnerScope.tenantId ?? null) &&
+          file.metadata?.destinationChosen !== true
+        ) {
+          return [
+            file.file_id,
+            { ...file, metadata: { ...file.metadata, codeDestination: true } },
+          ] as const;
+        }
+        return [file.file_id, file] as const;
+      }),
     );
     branchImages = branchReferenceIds
       .map((id) => hydratedFilesById.get(id))
-      .filter((file): file is IMongoFile =>
-        !!file?.type?.startsWith('image/') && !!file.width && !!file.height &&
-        String(file.user) === requestFileOwnerScope.userId &&
-        (file.tenantId ?? null) === (requestFileOwnerScope.tenantId ?? null),
+      .filter(
+        (file): file is IMongoFile =>
+          !!file?.type?.startsWith('image/') &&
+          !!file.width &&
+          !!file.height &&
+          String(file.user) === requestFileOwnerScope.userId &&
+          (file.tenantId ?? null) === (requestFileOwnerScope.tenantId ?? null),
       );
     requestUsageFiles = requestFileIds
       .map((fileId) => hydratedFilesById.get(fileId))
@@ -2223,7 +2264,10 @@ export async function initializeAgent(
     if (history.length) {
       tool_resources = {
         ...tool_resources,
-        image_edit: { ...tool_resources?.image_edit, files: [...existing, ...(history as unknown as TFile[])] },
+        image_edit: {
+          ...tool_resources?.image_edit,
+          files: [...existing, ...(history as unknown as TFile[])],
+        },
       };
     }
   }

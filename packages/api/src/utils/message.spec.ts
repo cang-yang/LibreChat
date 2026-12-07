@@ -516,6 +516,38 @@ describe('buildMessageFiles', () => {
 });
 
 describe('getThreadData', () => {
+  it('recovers only images produced on the active assistant branch, not reads or sibling files', () => {
+    const output = {
+      messageId: 'a',
+      parentMessageId: 'u',
+      isCreatedByUser: false,
+      content: [
+        { tool_call: { id: 'i', name: 'image_edit_oai' } },
+        { tool_call: { id: 'r', name: 'read_file' } },
+      ],
+      attachments: [
+        { file_id: 'edited', toolCallId: 'i' },
+        { file_id: 'preview', toolCallId: 'r' },
+      ],
+    };
+    const ids = new Set<string>();
+    getThreadData(
+      [
+        output,
+        { ...output, messageId: 'b', attachments: [{ file_id: 'sibling', toolCallId: 'i' }] },
+        {
+          ...output,
+          messageId: 'u',
+          parentMessageId: null,
+          isCreatedByUser: true,
+          attachments: [{ file_id: 'upload', toolCallId: 'i' }],
+        },
+      ],
+      'a',
+      ids,
+    );
+    expect([...ids]).toEqual(['edited']);
+  });
   it('should return empty result for empty messages array', () => {
     const result = getThreadData([], 'parent-123');
 

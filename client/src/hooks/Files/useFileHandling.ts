@@ -50,7 +50,6 @@ import { useGetFileConfig, useUploadFileMutation } from '~/data-provider';
 import useAgentUploadTarget from '~/hooks/Agents/useAgentUploadTarget';
 import useLocalize, { TranslationKeys } from '~/hooks/useLocalize';
 import { useChatSettings } from '~/Providers/ChatSettingsContext';
-import { useDelayedUploadToast } from './useDelayedUploadToast';
 import { useChatContext } from '~/Providers/ChatContext';
 import { importWithRecovery } from '~/lib/assets/lazy';
 import { captureComposerDraft } from '~/utils/drafts';
@@ -244,7 +243,6 @@ const useFileHandlingCore = (params: UseFileHandling | undefined, fileState: Fil
   const queryClient = useQueryClient();
   const { showToast } = useToastContext();
   const [errors, setErrors] = useState<string[]>([]);
-  const { startUploadTimer, clearUploadTimer } = useDelayedUploadToast();
   const { files, setFiles, conversation, index = 0 } = fileState;
   const owner = useMemo(
     () => ({ index, fileSetter: params?.fileSetter }),
@@ -395,8 +393,7 @@ const useFileHandlingCore = (params: UseFileHandling | undefined, fileState: Fil
   const uploadFile = useUploadFileMutation(
     {
       onSuccess: (data, body) => {
-        /** Every client-side handle for this upload — the file map key, the delayed
-         * toast timer, the recovery callbacks — is the id the request was sent with.
+        /** The file map and recovery callbacks use the id the request was sent with.
          * `temp_file_id` is the server's echo of it, so trusting the echo turns any
          * mismatch into a completion update applied to a key that does not exist:
          * the attachment stays below `progress: 1` and the send button never
@@ -417,7 +414,6 @@ const useFileHandlingCore = (params: UseFileHandling | undefined, fileState: Fil
         }
         recovery.onFileSearchSuccess?.();
         recovery?.onSuccess?.(fileId);
-        clearUploadTimer(fileId);
         if (agent_id) {
           queryClient.refetchQueries([QueryKeys.agent, agent_id]);
           return;
@@ -455,7 +451,6 @@ const useFileHandlingCore = (params: UseFileHandling | undefined, fileState: Fil
         const error = _error as TError | undefined;
         const file_id = body.get('file_id') as string;
         const uploadLifecycle = failUploadRecovery(file_id, body);
-        clearUploadTimer(file_id);
         if (!uploadLifecycle) {
           return;
         }
@@ -586,9 +581,6 @@ const useFileHandlingCore = (params: UseFileHandling | undefined, fileState: Fil
       return;
     }
     const filename = extendedFile.file?.name ?? 'File';
-    if (extendedFile.pastedText == null) {
-      startUploadTimer(extendedFile.file_id, filename, extendedFile.size);
-    }
 
     const formData = new FormData();
     formData.append('endpoint', endpoint);
@@ -848,7 +840,6 @@ const useFileHandlingCore = (params: UseFileHandling | undefined, fileState: Fil
             filesRef.current = remaining;
           }
         }
-        clearUploadTimer(file_id);
         if (currentPreview) URL.revokeObjectURL(currentPreview);
       };
       try {
