@@ -57,7 +57,7 @@ export default function Waiting({ width, height, progress }: {
       const instance = new WaitingSnake(
         { width: columns, height: rows, tickRate: 7, continuousSpace: true,
           scoreConfig: { foodMultiplier: 1, movementMultiplier: 0, useSnakeLength: false, onScoreUpdate: setScore } },
-        { snakeRenderer: (p) => draw(p, false), foodRenderer: (p) => draw(p, true),
+        { cellSize: 1, snakeRenderer: (p) => draw(p, false), foodRenderer: (p) => draw(p, true),
           clearRenderer: (dot) => dot?.remove() },
         () => { instance.stop(); setMode('end'); },
       );
