@@ -1,4 +1,4 @@
-import { Star, MapPin } from 'lucide-react';
+import { ImageOff, MapPin, Star } from 'lucide-react';
 import { Tools } from 'librechat-data-provider';
 import { isMacPlatform } from '@librechat/chat';
 import type {
@@ -21,8 +21,13 @@ import { cn } from '~/utils';
 const safeUrl = (value?: string): string | undefined =>
   value != null && isSafeUrl(value) ? value : undefined;
 
-const imageSource = (image: ImageResult): string | undefined =>
-  safeUrl(image.thumbnailUrl) ?? safeUrl(image.imageUrl);
+const cachedThumbnail = /^https:\/\/ts([1-4])\.mm\.bing\.net\/th\?id=OIP\.([A-Za-z0-9_-]{12,80})&pid=15\.1$/;
+
+const imageSource = (image: ImageResult): string | undefined => {
+  const url = safeUrl(image.thumbnailUrl) ?? safeUrl(image.imageUrl);
+  const match = url?.match(cachedThumbnail);
+  return match ? `/_search_thumbs/${match[1]}/${match[2]}` : url;
+};
 
 const imageTarget = (image: ImageResult): string | undefined =>
   safeUrl(image.link) ?? safeUrl(image.googleUrl) ?? safeUrl(image.imageUrl);
@@ -128,14 +133,24 @@ function ImageStrip({ images, label }: { images: ImageResult[]; label: string })
               target="_blank"
               rel="noopener noreferrer"
               aria-label={image.title || image.domain || label}
-              className="border-border-light focus-visible:ring-focus-subtle block h-28 overflow-hidden rounded-xl border no-underline focus-visible:ring-2 focus-visible:outline-hidden"
+              className="border-border-light focus-visible:ring-focus-subtle relative block h-28 overflow-hidden rounded-xl border no-underline focus-visible:ring-2 focus-visible:outline-hidden"
               style={{ aspectRatio: ratio }}
             >
+              <span
+                className="bg-surface-secondary text-text-secondary absolute inset-0 grid place-items-center"
+                aria-hidden="true"
+              >
+                <ImageOff className="size-6" />
+              </span>
               <img
                 src={imageSource(image)}
-                alt={image.title || ''}
-                className="h-full w-full object-cover"
+                alt=""
+                className="bg-surface-secondary absolute inset-0 h-full w-full object-cover"
                 loading="lazy"
+                decoding="async"
+                onError={(event) => {
+                  event.currentTarget.style.visibility = 'hidden';
+                }}
               />
             </a>
           </li>

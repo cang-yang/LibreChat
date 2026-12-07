@@ -424,7 +424,9 @@ function Conversation({
           isSharedBadgeVisible={isSharedBadgeVisible}
           isUnseen={isUnseen}
           isGenerating={isGenerating}
-          title={title}
+          title={title === 'New Chat' && !conversation.titleSetByUser
+            ? localize('com_ui_new_chat')
+            : title}
           onRename={handleRename}
           isSmallScreen={isSmallScreen}
           localize={localize}

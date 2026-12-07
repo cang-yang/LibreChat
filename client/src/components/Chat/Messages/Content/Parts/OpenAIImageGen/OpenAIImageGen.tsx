@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { AGENT_STYLE_TOOLS } from '.';
-import { PixelCard } from '@librechat/client';
+import Waiting from './Waiting';
 import { useToolCallIntent, useProgress } from '@librechat/chat/react';
 import { ROW_GLYPH_SLOT, useToolPreparation } from '@librechat/chat/components';
 import type {
@@ -65,10 +65,18 @@ export default function OpenAIImageGen({
    *  hook settles through 0.99 and a 200ms timeout. */
   const legacyProgress = useProgress(isAgentStyle || isClosed ? 1 : initialProgress);
   const livingProgress = isAgentStyle ? agentProgress : legacyProgress;
-  const progress = isClosed ? 1 : livingProgress;
+  const attachment = attachments?.find((item) => 'filepath' in item && !!item.filepath);
+  const delivered = Boolean(attachment);
+  const awaitingAttachment = isAgentStyle && isSubmitting && !delivered;
+  const progress = awaitingAttachment
+    ? Math.min(livingProgress, 0.99)
+    : isClosed || (isAgentStyle && delivered) ? 1 : livingProgress;
   const intervalRef = useRef<NodeJS.Timeout | null>(null);
 
-  const hasError = (typeof output === 'string' && isError(output)) || runStepStatus === 'failed';
+  const hasError =
+    (typeof output === 'string' && isError(output)) ||
+    runStepStatus === 'failed' ||
+    (isAgentStyle && !isSubmitting && !delivered && (isClosed || initialProgress >= 1));
 
   /**
    * Determines if the image generation was cancelled.
@@ -119,7 +127,6 @@ export default function OpenAIImageGen({
     height = undefined;
   }
 
-  const attachment = attachments?.[0];
   const {
     width: imageWidth,
     height: imageHeight,
@@ -231,7 +238,7 @@ export default function OpenAIImageGen({
     };
   }, [updateDimensions]);
 
-  const isInProgress = progress < 1 && !cancelled;
+  const isInProgress = progress < 1 && !cancelled && !reportsError;
 
   return (
     <>
@@ -264,11 +271,9 @@ export default function OpenAIImageGen({
       {isAgentStyle && !hideAttachments && (
         <div className="relative mb-2 flex w-full justify-start">
           <div ref={containerRef} className="w-full max-w-lg">
-            {dimensions.width !== 'auto' && progress < 1 && (
-              <PixelCard
-                variant="default"
+            {dimensions.width !== 'auto' && isInProgress && (
+              <Waiting
                 progress={progress}
-                randomness={0.6}
                 width={dimensions.width}
                 height={dimensions.height}
               />

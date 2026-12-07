@@ -20,7 +20,17 @@ const buildOptions = (req, endpoint, parsedBody, endpointType) => {
     agent_id: isAgentsEndpoint(endpoint) ? agent_id : Constants.EPHEMERAL_AGENT_ID,
     endpoint,
     model_parameters,
-  }).catch((error) => {
+  }).then((agent) => {
+      if (
+        agent &&
+        endpoint === process.env.LC_CODEX_IMAGE_CHAT_ENDPOINT &&
+        /^gpt-\d/i.test(agent.model ?? '') &&
+        !/(?:^|-)(?:audio|realtime|tts|image|embedding|transcribe)(?:-|$)/i.test(agent.model)
+      ) {
+        agent.tools = [...new Set([...(agent.tools ?? []), 'image_gen_oai'])];
+      }
+      return agent;
+    }).catch((error) => {
     logger.error(`[/agents/:${agent_id}] Error retrieving agent during build options step`, error);
     return undefined;
   });

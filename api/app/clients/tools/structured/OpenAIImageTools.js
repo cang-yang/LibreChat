@@ -4,7 +4,7 @@ const OpenAI = require('openai');
 const FormData = require('form-data');
 const { logger } = require('@librechat/data-schemas');
 const { tool } = require('@librechat/agents/langchain/tools');
-const { ContentTypes, EImageOutputType } = require('librechat-data-provider');
+const { ContentTypes, EImageOutputType, FileContext } = require('librechat-data-provider');
 const {
   formatToolError,
   oaiToolkit,
@@ -14,6 +14,48 @@ const {
 } = require('@librechat/api');
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
 const { getFiles } = require('~/models');
+const { saveBase64Image } = require('~/server/services/Files/process');
+
+const imageFailureMessages = {
+  unsupported_background: 'The configured image provider cannot generate transparent backgrounds. Do not substitute an opaque image without asking.',
+  unsupported_count: 'The configured image provider supports one image per request.',
+  reference_unavailable: 'One or more reference images are unavailable. Ask the user to attach or identify the image again; do not substitute text-only generation.',
+  reference_read_failed: 'The reference image could not be read. No edit was sent.',
+  invalid_request: 'The image provider rejected this request or its parameters.',
+  rate_limited: 'The image provider is temporarily rate limited.',
+  provider_unavailable: 'The image provider could not finish the request. No image was delivered; do not retry on your own.',
+  invalid_image: 'The image provider did not return a usable image.',
+  attachment_save_failed: 'An image was returned but could not be saved to the chat.',
+  cancelled: 'The image request was cancelled.',
+};
+
+function reportImageFailure(operation, reason, error, req) {
+  const status = error?.status ?? error?.response?.status;
+  const code = error?.code ?? error?.error?.code ?? error?.response?.data?.error?.code;
+  const requestId = error?.request_id ?? error?.headers?.get?.('x-request-id') ??
+    error?.response?.headers?.['x-request-id'];
+  logger.warn('[ImageGenOAI] Image request did not deliver an attachment', {
+    operation,
+    reason,
+    status: Number.isInteger(status) ? status : undefined,
+    providerCode: typeof code === 'string' && /^[a-z0-9_-]{1,80}$/i.test(code) ? code : undefined,
+    providerRequestId: typeof requestId === 'string' && /^[a-z0-9_-]{1,100}$/i.test(requestId)
+      ? requestId : undefined,
+    requestId: req?.id,
+  });
+  return [`Error processing tool: ${imageFailureMessages[reason]}`, {}];
+}
+
+function providerFailure(operation, error, signal, req) {
+  const status = error?.status ?? error?.response?.status;
+  const code = error?.error?.code ?? error?.response?.data?.error?.code ?? error?.code;
+  const reason = signal?.aborted ? 'cancelled'
+    : code === 'image_generation_failed' ? 'invalid_image'
+    : status === 429 ? 'rate_limited'
+    : Number.isInteger(status) && status >= 400 && status < 500 && status !== 408
+      ? 'invalid_request' : 'provider_unavailable';
+  return reportImageFailure(operation, reason, error, req);
+}
 
 const displayMessage =
   "The tool displayed an image. All generated images are already plainly visible, so don't repeat the descriptions in detail. Do not list download links as they are available in the UI already. The user may download the images by clicking on them, but do not mention anything about downloading to the user.";
@@ -107,6 +149,42 @@ function createOpenAIImageTools(fields = {}) {
   }
 
   const imageFiles = fields.imageFiles ?? [];
+  const isCodex = baseURL === process.env.LC_CODEX_IMAGE_BASE_URL;
+  const generationDefinition = oaiToolkit.image_gen_oai;
+
+  async function attachCodexImage(operation, base64Image, mimeType, signal) {
+    if (signal?.aborted) {
+      return reportImageFailure(operation, 'cancelled', null, req);
+    }
+    if (typeof base64Image !== 'string' || !base64Image.trim()) {
+      return reportImageFailure(operation, 'invalid_image', null, req);
+    }
+    const fileId = v4();
+    const url = `data:image/${mimeType};base64,${base64Image}`;
+    let file;
+    try {
+      file = await saveBase64Image(url, {
+        req,
+        file_id: fileId,
+        filename: 'generated-image',
+        endpoint: process.env.LC_CODEX_IMAGE_CHAT_ENDPOINT,
+        context: FileContext.image_generation,
+      });
+      if (!file?.file_id || !file?.filepath) {
+        throw new Error('Missing saved image record');
+      }
+    } catch (error) {
+      return reportImageFailure(operation, 'attachment_save_failed', error, req);
+    }
+    if (signal?.aborted) {
+      return reportImageFailure(operation, 'cancelled', null, req);
+    }
+    return [[{
+      type: ContentTypes.TEXT,
+      text: 'The image is attached. Respond briefly in the user language without adding links or calling the tool again.' +
+        `\\n\\ngenerated_image_id: "${file.file_id}"`,
+    }], { persistedCodexImage: file }];
+  }
 
   /**
    * Image Generation Tool
@@ -125,6 +203,12 @@ function createOpenAIImageTools(fields = {}) {
     ) => {
       if (!prompt) {
         throw new Error('Missing required field: prompt');
+      }
+      if (isCodex && background === 'transparent') {
+        return reportImageFailure('generate', 'unsupported_background', null, req);
+      }
+      if (isCodex && n !== 1) {
+        return reportImageFailure('generate', 'unsupported_count', null, req);
       }
       const clientConfig = { ...closureConfig };
       const proxyDispatcher = getProxyDispatcher();
@@ -161,8 +245,19 @@ function createOpenAIImageTools(fields = {}) {
           derivedSignal.addEventListener('abort', abortHandler, { once: true });
         }
 
+        // Codex Proxy's account-mode image endpoint accepts one image per request.
+        const viaCodex = baseURL === process.env.LC_CODEX_IMAGE_BASE_URL;
         resp = await openai.images.generate(
-          {
+          viaCodex ? {
+            model: imageModel,
+            prompt: prompt.trim(),
+            n: 1,
+            size: size === 'auto' ? '1024x1024' : size,
+            quality: quality === 'high' ? 'hd' : 'standard',
+            background,
+            output_format: 'png',
+            response_format: 'b64_json',
+          } : {
             model: imageModel,
             prompt: replaceUnwantedChars(prompt),
             n: Math.min(Math.max(1, n), 10),
@@ -177,9 +272,13 @@ function createOpenAIImageTools(fields = {}) {
           },
           {
             signal: derivedSignal,
+            ...(viaCodex ? { maxRetries: 0, timeout: 180_000 } : {}),
           },
         );
       } catch (error) {
+        if (isCodex) {
+          return providerFailure('generate', error, runnableConfig?.signal, req);
+        }
         return returnValue(formatToolError(error, 'OpenAI image generation'));
       } finally {
         if (abortHandler && derivedSignal) {
@@ -187,6 +286,9 @@ function createOpenAIImageTools(fields = {}) {
         }
       }
 
+      if (isCodex) {
+        return attachCodexImage('generate', resp?.data?.[0]?.b64_json, EImageOutputType.PNG, runnableConfig?.signal);
+      }
       if (!resp) {
         return returnValue(
           'Something went wrong when trying to generate the image. The OpenAI API may be unavailable',
@@ -195,7 +297,7 @@ function createOpenAIImageTools(fields = {}) {
 
       // For gpt-image-1, the response contains base64-encoded images
       // TODO: handle cost in `resp.usage`
-      const base64Image = resp.data[0].b64_json;
+      const base64Image = resp.data?.[0]?.b64_json;
 
       if (!base64Image) {
         return returnValue(
@@ -216,12 +318,35 @@ function createOpenAIImageTools(fields = {}) {
       const response = [
         {
           type: ContentTypes.TEXT,
-          text: displayMessage + `\n\ngenerated_image_id: "${file_ids[0]}"`,
+          text:
+            (baseURL === process.env.LC_CODEX_IMAGE_BASE_URL
+              ? 'Image generation succeeded and the image is attached in this chat. Now send a short, non-empty confirmation in the user\'s language, without repeating the prompt, adding a link, or calling the tool again.'
+              : displayMessage) + `\n\ngenerated_image_id: "${file_ids[0]}"`,
         },
       ];
       return [response, { content, file_ids }];
     },
-    oaiToolkit.image_gen_oai,
+    {
+      ...generationDefinition,
+      ...(isCodex ? {
+        description: `${generationDefinition.description}
+Use image_edit_oai with the actual image IDs when the user refers to an uploaded or generated image as a reference.
+If an edit is requested but the image ID is unavailable, ask the user to attach the reference again.
+This image connection supports auto or opaque backgrounds only. If transparency is explicitly required,
+explain the limitation and ask before substituting an opaque image. Never retry an ambiguous failure.`,
+        schema: {
+          ...generationDefinition.schema,
+          properties: {
+            ...generationDefinition.schema.properties,
+            background: {
+              ...generationDefinition.schema.properties.background,
+              enum: ['auto', 'opaque'],
+              description: 'Use auto (default) or opaque. Transparent backgrounds are not supported by this connection.',
+            },
+          },
+        },
+      } : {}),
+    },
   );
 
   /**
@@ -249,6 +374,9 @@ function createOpenAIImageTools(fields = {}) {
       // formData.append('n', n.toString());
       formData.append('quality', quality);
       formData.append('size', size);
+      if (isCodex) {
+        formData.append('output_format', 'png');
+      }
 
       /** @type {Record<FileSources, undefined | NodeStreamDownloader<File>>} */
       const streamMethods = {};
@@ -288,6 +416,9 @@ function createOpenAIImageTools(fields = {}) {
           orderedFiles[indexOfMissing[file.file_id]] = file;
         }
       }
+      if (isCodex && (orderedFiles.length === 0 || Array.from(orderedFiles).some((file) => !file))) {
+        return reportImageFailure('edit', 'reference_unavailable', null, req);
+      }
       for (const imageFile of orderedFiles) {
         if (!imageFile) {
           continue;
@@ -309,8 +440,18 @@ function createOpenAIImageTools(fields = {}) {
         if (!getDownloadStream) {
           throw new Error(`No download stream method found for source: ${source}`);
         }
-        stream = await getDownloadStream(req, imageFile.filepath);
+        try {
+          stream = await getDownloadStream(req, imageFile.filepath);
+        } catch (error) {
+          if (isCodex) {
+            return reportImageFailure('edit', 'reference_read_failed', error, req);
+          }
+          throw error;
+        }
         if (!stream) {
+          if (isCodex) {
+            return reportImageFailure('edit', 'reference_read_failed', null, req);
+          }
           throw new Error('Failed to get download stream for image file');
         }
         formData.append('image[]', stream, {
@@ -348,6 +489,7 @@ function createOpenAIImageTools(fields = {}) {
           ...clientConfig,
           signal: derivedSignal,
           baseURL,
+          ...(isCodex ? { timeout: 180_000 } : {}),
         };
 
         applyAxiosProxyConfig(axiosConfig, baseURL);
@@ -359,6 +501,9 @@ function createOpenAIImageTools(fields = {}) {
           };
         }
         const response = await axios.post('/images/edits', formData, axiosConfig);
+        if (isCodex) {
+          return attachCodexImage('edit', response?.data?.data?.[0]?.b64_json, EImageOutputType.PNG, runnableConfig?.signal);
+        }
 
         if (!response.data || !response.data.data || !response.data.data.length) {
           return returnValue(
@@ -393,6 +538,9 @@ function createOpenAIImageTools(fields = {}) {
         ];
         return [textResponse, { content, file_ids }];
       } catch (error) {
+        if (isCodex) {
+          return providerFailure('edit', error, runnableConfig?.signal, req);
+        }
         return returnValue(formatToolError(error, 'OpenAI image editing'));
       } finally {
         if (abortHandler && derivedSignal) {

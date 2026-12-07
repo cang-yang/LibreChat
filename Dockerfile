@@ -58,10 +58,18 @@ RUN \
 
 COPY --chown=node:node . .
 
+RUN python3 ops/canggo/patch_librechat_search.py node_modules/@librechat/agents/dist/cjs/tools/search
+
 ARG VITE_MCP_SANDBOX_URL=
 RUN \
     # React client build with configurable memory
     NODE_OPTIONS="--max-old-space-size=${NODE_MAX_OLD_SPACE_SIZE}" npm run frontend && \
+    node --test ops/canggo/test-codex-image-repair.cjs && \
+    node ops/canggo/test-search-upgrade.cjs && \
+    (cd client && ../node_modules/.bin/jest --runInBand --runTestsByPath \
+      src/components/Chat/Messages/Content/__tests__/OpenAIImageGen.test.tsx \
+      src/components/Chat/Messages/Content/__tests__/ImageGen.test.tsx \
+      src/components/Chat/Messages/Content/__tests__/WebSearch.test.tsx) && \
     npm prune --omit=dev --no-audit --no-fund && \
     npm cache clean --force
 

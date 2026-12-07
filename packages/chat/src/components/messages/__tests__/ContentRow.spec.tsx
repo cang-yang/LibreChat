@@ -94,6 +94,37 @@ function renderRow(
 }
 
 describe('ContentRow', () => {
+  describe('a regular reply from the model in the selector', () => {
+    const endpoint = 'New API' as EModelEndpoint;
+    const regularConvo = { ...conversation, endpoint };
+    const regularReply = { ...reply, endpoint };
+
+    it('removes the visible author row and avatar without hiding the answer', () => {
+      const parts = renderRow({
+        label: 'New API',
+        conversation: regularConvo,
+        message: regularReply,
+        hideSelectedAuthor: true,
+        authorHeader: <span>Resume header</span>,
+      });
+      expect(screen.getByRole('heading', { name: /New API/ })).toHaveClass('sr-only');
+      expect(screen.queryByTestId('icon')).not.toBeInTheDocument();
+      expect(screen.getByTestId('message-body')).toBeVisible();
+      expect(parts.mock.calls[0][0].authorHeader).toBeUndefined();
+    });
+
+    it('keeps the author row visible on a reply from another model', () => {
+      renderRow({
+        label: 'New API',
+        conversation: regularConvo,
+        message: { ...regularReply, model: 'another-model' },
+        hideSelectedAuthor: true,
+      });
+      const heading = screen.getByRole('heading', { name: /New API/ });
+      expect(heading).not.toHaveClass('sr-only');
+      expect(within(heading).getByTestId('icon')).toBeInTheDocument();
+    });
+  });
   describe('the author the model selector already shows', () => {
     const agent = { id: 'agent-1', name: 'Research Agent' } as Agent;
     const convo = { ...conversation, agent_id: 'agent-1' } as TConversation;

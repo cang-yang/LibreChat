@@ -1,4 +1,5 @@
 {
+  "com_ui_play_snake": "Play Snake while the image is generated",
   "com_ui_agent_actions": "Agent actions",
   "com_ui_chat_target_failed": "Unable to load this chat’s model or agent.",
   "com_ui_remove": "Remove",
@@ -4068,5 +4069,8 @@
   "com_ui_slack_apps_redirect": "OAuth redirect URL",
   "com_ui_slack_apps_events": "Events URL",
   "com_ui_slack_apps_interactions": "Interactivity URL",
-  "com_ui_slack_apps_empty": "No Slack apps yet. Create an app in Slack, then add its credentials here to connect agents to your workspace."
+  "com_ui_slack_apps_empty": "No Slack apps yet. Create an app in Slack, then add its credentials here to connect agents to your workspace.",
+  "com_ui_login_form_local": "Login form",
+  "com_ui_resize_sidebar_local": "Resize sidebar",
+  "com_ui_conversations_local": "Conversations"
 }

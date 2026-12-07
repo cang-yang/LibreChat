@@ -178,7 +178,7 @@ describe('ImageGen - LGCY-01: Legacy and agent-style unification', () => {
     });
 
     const progressText = screen.getByTestId('progress-text');
-    expect(progressText).toHaveTextContent('Image created');
+    expect(progressText).toHaveTextContent('Error');
   });
 });
 

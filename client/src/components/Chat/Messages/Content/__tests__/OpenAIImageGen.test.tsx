@@ -104,6 +104,19 @@ describe('OpenAIImageGen', () => {
     });
   });
 
+  describe('image delivery', () => {
+    it('does not mark a closed step successful while the attachment is still arriving', () => {
+      render(<OpenAIImageGen {...defaultProps} initialProgress={1} runStepStatus="completed" />);
+      expect(screen.getByTestId('progress-text')).toHaveAttribute('data-error', 'false');
+      expect(screen.getByTestId('progress-text')).not.toHaveAttribute('data-progress', '1');
+    });
+
+    it('reports a finished call with no attachment as failed on reload', () => {
+      render(<OpenAIImageGen {...defaultProps} initialProgress={1} isSubmitting={false} output="Image tool ended" />);
+      expect(screen.getByTestId('progress-text')).toHaveAttribute('data-error', 'true');
+    });
+  });
+
   describe('PixelCard visibility', () => {
     it('shows PixelCard when progress < 1', () => {
       render(<OpenAIImageGen {...defaultProps} initialProgress={0.5} />);

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useLocalize } from '@librechat/client';
+import { isAgentsEndpoint } from 'librechat-data-provider';
 import type {
   Agent,
   TMessage,
@@ -32,7 +33,7 @@ export type ContentRowProps = {
   assistant?: Assistant;
   /** Whether the sender's name comes from configuration rather than the model. */
   hasConfiguredSender: boolean;
-  /** Drops the avatar and name from a turn by the agent the header's model selector shows. */
+  /** Drops the avatar and name for an author already represented by the model selector. */
   hideSelectedAuthor?: boolean;
   isLast: boolean;
   isLatestMessage: boolean;
@@ -106,9 +107,16 @@ export default function ContentRow({
   const authorHidden =
     hideSelectedAuthor &&
     !isCreatedByUser &&
-    agent != null &&
-    agent.id === conversation?.agent_id &&
-    conversation.subagentThread == null;
+    conversation != null &&
+    conversation.subagentThread == null &&
+    (agent != null
+      ? agent.id === conversation.agent_id
+      : !hasParallelContent &&
+        assistant == null &&
+        !isAgentsEndpoint(conversation.endpoint) &&
+        (message.endpoint == null || message.endpoint === conversation.endpoint) &&
+        Boolean(message.model) &&
+        message.model === conversation.model);
 
   const author = useMemo(
     () => ({

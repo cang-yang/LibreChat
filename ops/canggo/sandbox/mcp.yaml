@@ -1,0 +1,11 @@
+mcpSettings:
+  allowedAddresses:
+    - 'python-sandbox:8765'
+mcpServers:
+  python-sandbox:
+    title: "Python 代码执行"
+    type: streamable-http
+    url: http://python-sandbox:8765/mcp
+    timeout: 65000
+    requiresOAuth: false
+    chatMenu: true

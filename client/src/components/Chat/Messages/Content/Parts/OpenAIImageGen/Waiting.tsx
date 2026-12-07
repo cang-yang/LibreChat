@@ -1,0 +1,112 @@
+import { useEffect, useRef, useState } from 'react';
+import { Play, RotateCcw, X } from 'lucide-react';
+import { PixelCard } from '@librechat/client';
+import type { Snake, Vector2D } from 'snake-game-engine';
+import { useLocalize } from '~/hooks';
+
+const directions: Record<string, Vector2D> = {
+  ArrowUp: { x: 0, y: -1 }, ArrowDown: { x: 0, y: 1 },
+  ArrowLeft: { x: -1, y: 0 }, ArrowRight: { x: 1, y: 0 },
+};
+
+export default function Waiting({ width, height, progress }: {
+  width: string; height: string; progress: number;
+}) {
+  const localize = useLocalize();
+  const [mode, setMode] = useState<'idle' | 'play' | 'end'>('idle');
+  const [score, setScore] = useState(0);
+  const grid = useRef<SVGGElement>(null);
+  const game = useRef<Snake<SVGCircleElement> | null>(null);
+  const space = useRef<HTMLDivElement>(null);
+  const origin = useRef<[number, number] | null>(null);
+  const columns = 24;
+  const rows = Math.max(10, Math.min(40, Math.round(columns * parseFloat(height) / parseFloat(width))));
+
+  useEffect(() => {
+    if (mode !== 'play' || !grid.current) return;
+    let disposed = false;
+    const layer = grid.current;
+    layer.replaceChildren();
+    setScore(0);
+    space.current?.focus({ preventScroll: true });
+    const draw = ({ x, y }: Vector2D, food: boolean) => {
+      const dot = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      dot.setAttribute('cx', String(x + 0.5));
+      dot.setAttribute('cy', String(y + 0.5));
+      dot.setAttribute('r', food ? '0.29' : '0.43');
+      dot.setAttribute('class', food ? 'fill-text-secondary' : 'fill-text-primary');
+      layer.appendChild(dot);
+      return dot;
+    };
+    // No timer or game bundle is needed unless the user actually opens the game.
+    void import('snake-game-engine').then(({ Snake: Engine }) => {
+      if (disposed) return;
+      const instance = new Engine<SVGCircleElement>(
+        { width: columns, height: rows, tickRate: 7, continuousSpace: true,
+          scoreConfig: { foodMultiplier: 1, movementMultiplier: 0, useSnakeLength: false, onScoreUpdate: setScore } },
+        { snakeRenderer: (p) => draw(p, false), foodRenderer: (p) => draw(p, true),
+          clearRenderer: (dot) => dot?.remove() },
+        () => { instance.stop(); setMode('end'); },
+      );
+      game.current = instance;
+      instance.start();
+    }).catch(() => { if (!disposed) setMode('idle'); });
+    const onVisibility = () => { if (document.hidden) setMode('idle'); };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      game.current?.stop();
+      game.current = null;
+    };
+  }, [mode, rows]);
+
+  const play = localize('com_ui_play_snake');
+  return (
+    <div ref={space} tabIndex={-1} data-image-wait={mode}
+      className="bg-surface-secondary relative isolate max-w-full overflow-hidden rounded-lg outline-none"
+      style={{ width, aspectRatio: `${parseFloat(width)} / ${parseFloat(height)}` }}
+      onKeyDown={(e) => {
+        if (mode !== 'play') return;
+        if (e.key === 'Escape') { e.preventDefault(); setMode('idle'); }
+        else if (directions[e.key]) {
+          e.preventDefault(); e.stopPropagation();
+          if (!e.repeat) game.current?.setDirection(directions[e.key]);
+        }
+      }}>
+      {mode === 'idle' ? <>
+        <div className="absolute inset-0 motion-reduce:hidden" aria-hidden="true">
+          <PixelCard disableFocus variant="default" progress={progress} randomness={0.6} width={width} height={height} />
+        </div>
+        <button type="button" title={play} aria-label={play} onClick={() => setMode('play')}
+          className="group absolute inset-0 flex items-end justify-end p-3 focus-visible:ring-2 focus-visible:ring-inset">
+          <Play size={16} className="text-text-secondary opacity-60 transition-opacity group-hover:opacity-100" />
+        </button>
+      </> : <>
+        <svg viewBox={`0 0 ${columns} ${rows}`} className="absolute inset-0 h-full w-full touch-none"
+          onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); origin.current = [e.clientX, e.clientY]; }}
+          onPointerCancel={() => { origin.current = null; }}
+          onPointerUp={(e) => {
+            if (!origin.current) return;
+            const dx = e.clientX - origin.current[0], dy = e.clientY - origin.current[1];
+            origin.current = null;
+            if (Math.max(Math.abs(dx), Math.abs(dy)) < 8) return;
+            game.current?.setDirection(Math.abs(dx) > Math.abs(dy) ? { x: Math.sign(dx), y: 0 } : { x: 0, y: Math.sign(dy) });
+          }}>
+          <svg width="100%" height="100%">
+            <defs><pattern id={`dots-${rows}-${columns}`} width="1" height="1" patternUnits="userSpaceOnUse">
+              <circle cx=".5" cy=".5" r=".075" className="fill-text-secondary opacity-30" />
+            </pattern></defs>
+            <rect width="100%" height="100%" fill={`url(#dots-${rows}-${columns})`} />
+          </svg>
+          <g ref={grid} />
+        </svg>
+        <span className="text-text-secondary pointer-events-none absolute left-3 top-3 text-xs tabular-nums">{score}</span>
+        <button type="button" aria-label={localize('com_ui_close')} title={localize('com_ui_close')}
+          className="text-text-secondary absolute right-2 top-2 p-2" onClick={() => setMode('idle')}><X size={16} /></button>
+        {mode === 'end' && <button type="button" title={play} aria-label={play} onClick={() => setMode('play')}
+          className="bg-surface-primary absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full p-3"><RotateCcw size={18} /></button>}
+      </>}
+    </div>
+  );
+}

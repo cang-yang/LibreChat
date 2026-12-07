@@ -1,0 +1,21 @@
+services:
+  api:
+    networks: [default, search, python_tools]
+  python-sandbox:
+    build: ./python-sandbox
+    image: canggo/librechat-python-sandbox:1
+    restart: unless-stopped
+    networks: [python_tools]
+    read_only: true
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,size=256m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    cpus: 1.0
+    mem_limit: 768m
+    memswap_limit: 768m
+
+networks:
+  python_tools:
+    internal: true

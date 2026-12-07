@@ -2,7 +2,7 @@ import React, { ReactNode } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { Button } from '@librechat/client';
 import { VisuallyHidden } from '@ariakit/react';
-import { ChevronDown, FileText } from 'lucide-react';
+import { ChevronDown, FileText, Globe } from 'lucide-react';
 import { getCleanDomain } from '@librechat/chat/components';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
@@ -27,19 +27,14 @@ interface SourceHovercardProps {
   fileRelevance?: number;
 }
 
-function getFaviconUrl(domain: string) {
-  return `https://www.google.com/s2/favicons?domain=${domain}&sz=32`;
-}
-
 export { getCleanDomain };
 
 export function FaviconImage({ domain, className = '' }: { domain: string; className?: string }) {
   return (
-    <img
-      src={getFaviconUrl(domain)}
-      alt={domain}
-      className={cn('size-4 shrink-0 rounded-full', className)}
-      loading="lazy"
+    <Globe
+      aria-label={domain}
+      role="img"
+      className={cn('text-text-secondary size-4 shrink-0', className)}
     />
   );
 }

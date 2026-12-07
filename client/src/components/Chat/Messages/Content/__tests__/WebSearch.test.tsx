@@ -85,6 +85,7 @@ jest.mock('lucide-react', () => ({
   Info: () => <span data-testid="info-icon" />,
   Star: () => <span data-testid="star-icon" />,
   MapPin: () => <span data-testid="map-pin-icon" />,
+  ImageOff: () => <span data-testid="missing-image-icon" />,
   ChevronDown: ({ className }: { className?: string }) => (
     <span data-testid="chevron-icon" className={className} />
   ),
@@ -482,6 +483,12 @@ describe('WebSearch', () => {
               thumbnailHeight: 200,
               link: 'https://host.example.com/page',
             },
+            {
+              title: 'Cached preview',
+              imageUrl: 'https://original.example.com/full.jpg',
+              thumbnailUrl: 'https://ts4.mm.bing.net/th?id=OIP.lLNaOobeN3BykCf68xJUUwHaMA&pid=15.1',
+              link: 'https://original.example.com/page',
+            },
           ],
           shopping: [
             {
@@ -514,6 +521,12 @@ describe('WebSearch', () => {
         'src',
         'https://img.example.com/thumb.jpg',
       );
+      const cachedLink = screen.getByLabelText('Cached preview');
+      expect(cachedLink).toHaveAttribute('href', 'https://original.example.com/page');
+      const cachedImage = cachedLink.querySelector('img')!;
+      expect(cachedImage).toHaveAttribute('src', '/_search_thumbs/4/lLNaOobeN3BykCf68xJUUwHaMA');
+      fireEvent.error(cachedImage);
+      expect(cachedImage).toHaveStyle({ visibility: 'hidden' });
 
       const product = screen.getByText('Gingko Mini Smart Book').closest('a');
       expect(product).toHaveAttribute('href', 'https://shop.example.com/book');
