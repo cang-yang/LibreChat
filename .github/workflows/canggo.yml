@@ -24,6 +24,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Record image build time (UTC)
+        id: stamp
+        run: printf 'created=%s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
       - uses: docker/build-push-action@v6
         id: image
         with:
@@ -34,7 +37,11 @@ jobs:
           labels: |
             org.opencontainers.image.source=https://github.com/cang-yang/LibreChat
             org.opencontainers.image.revision=${{ github.sha }}
-          build-args: BUILD_COMMIT=${{ github.sha }}
+            org.opencontainers.image.created=${{ steps.stamp.outputs.created }}
+          build-args: |
+            BUILD_COMMIT=${{ github.sha }}
+            BUILD_BRANCH=${{ github.ref_name }}
+            BUILD_DATE=${{ steps.stamp.outputs.created }}
           cache-from: type=gha,scope=librechat-fork
           cache-to: type=gha,mode=max,scope=librechat-fork,ignore-error=true
   deploy:
