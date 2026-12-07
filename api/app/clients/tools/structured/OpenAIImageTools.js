@@ -161,7 +161,7 @@ function createOpenAIImageTools(fields = {}) {
     const actors = imageTurns.get(req) ?? new Map();
     imageTurns.set(req, actors);
     const actor = fields.agentId ?? '';
-    turn = actors.get(actor) ?? { outputs: new Map(), uncertain: false, invalidRefs: 0 };
+    turn = actors.get(actor) ?? { outputs: new Map(), uncertain: false, invalidCalls: 0 };
     actors.set(actor, turn);
   }
   const stopAfterUncertain = () => [
@@ -416,10 +416,10 @@ function createOpenAIImageTools(fields = {}) {
       }
 
       if (isCodex && idsToFetch.length && requestFilesMap.size > 0) {
-        if (turn) turn.invalidRefs++;
+        if (turn) turn.invalidCalls++;
         const choices = [...requestFilesMap.keys()].join(', ');
         return [`Error processing tool: No edit was sent. Unknown image reference. Available file IDs: ${choices}. ${
-          turn?.invalidRefs > 1 ? 'Stop and ask which listed image is intended; do not retry.' :
+          turn?.invalidCalls > 1 ? 'Stop and ask which listed image is intended; do not retry.' :
           'Correct the selection once using the listed IDs, or ask which listed image is intended. No reupload is needed.'
         }`, {}];
       }
@@ -441,6 +441,7 @@ function createOpenAIImageTools(fields = {}) {
         }
       }
       if (isCodex && (orderedFiles.length === 0 || Array.from(orderedFiles).some((file) => !file))) {
+        if (turn) turn.invalidCalls++;
         return reportImageFailure('edit', 'reference_unavailable', null, req);
       }
       for (const imageFile of orderedFiles) {
@@ -575,7 +576,25 @@ function createOpenAIImageTools(fields = {}) {
     oaiToolkit.image_edit_oai,
   );
 
-  return [imageGenTool, imageEditTool];
+  const tools = [imageGenTool, imageEditTool];
+  if (turn) {
+    for (const imageTool of tools) {
+      const invoke = imageTool.invoke.bind(imageTool);
+      const paused = tool(async () => [
+        'Error processing tool: 本轮修正后参数仍不正确，未向图片服务提交此次请求。请停止调用；若参考图不明确，请询问用户指的是哪张，不要要求重复上传。', {},
+      ], { name: imageTool.name, description: 'Image call paused', schema: { type: 'object', properties: {} }, responseFormat: 'content_and_artifact' });
+      imageTool.invoke = async (args, config) => {
+        if (turn.invalidCalls >= 2) return paused.invoke({}, config);
+        try {
+          return await invoke(args, config);
+        } catch (error) {
+          if (error?.constructor?.name === 'ToolInputParsingException') turn.invalidCalls++;
+          throw error;
+        }
+      };
+    }
+  }
+  return tools;
 }
 
 module.exports = createOpenAIImageTools;

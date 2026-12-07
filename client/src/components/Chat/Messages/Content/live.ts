@@ -392,6 +392,9 @@ function newestLine(
   }
   /** An open card with no label yet is titled by a line no row uses. */
   if (preferLabels && parts.some((part) => part != null)) {
+    if (span.failed > 0 && span.failed === span.total) {
+      return { text: localize('com_ui_tool_failed'), source: 'failed', comboCount: 1 };
+    }
     return { text: localize('com_ui_running'), source: 'running', comboCount: 1 };
   }
   return { text: '', source: '', comboCount: 1 };

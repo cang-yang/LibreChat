@@ -1713,6 +1713,10 @@ it.each(['lookup', 'image_gen_oai'])(
 );
 
 describe('live activity over encrypted reasoning', () => {
+  it('does not label an expanded failed image call as still running', () => {
+    const part = toPart({ name: 'image_gen_oai', output: 'error', runStepStatus: 'failed' });
+    expect(getLiveActivity([part], (key) => key, [], undefined, true).text).toBe('com_ui_tool_failed');
+  });
   /** Bedrock `redactedContent`, base64-encoded into THINK text by the SDK. */
   const encoded = Buffer.from(Array.from({ length: 900 }, (_, i) => (i * 37 + 3) % 256)).toString(
     'base64',

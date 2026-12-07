@@ -179,6 +179,14 @@ test('a failed provider response blocks additional edit or generate submissions 
   assert.equal(calls.edit.length, 0);
 });
 
+test('two invalid reference attempts exhaust the correction budget without making a provider call', async () => {
+  const { calls, edit, gen } = fixture();
+  await edit.invoke({ prompt: 'edit', image_ids: ['missing'] });
+  await edit.invoke({ prompt: 'edit', image_ids: ['still-missing'] });
+  await gen.invoke({ prompt: 'do not silently redraw from text' });
+  assert.equal(calls.generate.length + calls.edit.length, 0);
+});
+
 test('closed image request has a distinct cancellation reason', async () => {
   const { calls, gen } = fixture();
   const cancel = new AbortController();

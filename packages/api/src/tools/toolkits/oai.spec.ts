@@ -1,5 +1,27 @@
 import { oaiToolkit, IMAGE_SIZE_PATTERN } from './oai';
 
+it('declares only the background values accepted by the configured image connection', () => {
+  const { IMAGE_GEN_OAI_BASEURL: base, LC_CODEX_IMAGE_BASE_URL: route } = process.env;
+  try {
+    process.env.LC_CODEX_IMAGE_BASE_URL = 'https://images.invalid/v1';
+    for (const [url, transparent] of [
+      ['https://images.invalid/v1/', false],
+      ['https://other.invalid/v1', true],
+    ] as const) {
+      process.env.IMAGE_GEN_OAI_BASEURL = url;
+      jest.isolateModules(() => {
+        const { oaiToolkit: toolkit } = jest.requireActual<typeof import('./oai')>('./oai');
+        expect(toolkit.image_gen_oai.schema.properties?.background?.enum?.includes('transparent')).toBe(transparent);
+      });
+    }
+  } finally {
+    if (base == null) delete process.env.IMAGE_GEN_OAI_BASEURL;
+    else process.env.IMAGE_GEN_OAI_BASEURL = base;
+    if (route == null) delete process.env.LC_CODEX_IMAGE_BASE_URL;
+    else process.env.LC_CODEX_IMAGE_BASE_URL = route;
+  }
+});
+
 const sizeSchemas = [
   ['image_gen_oai', oaiToolkit.image_gen_oai.schema.properties?.size],
   ['image_edit_oai', oaiToolkit.image_edit_oai.schema.properties?.size],

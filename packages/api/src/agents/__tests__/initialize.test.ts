@@ -2593,7 +2593,7 @@ describe('initializeAgent — attachment scoping', () => {
         { messageId: 'sibling', parentMessageId: 'first', files: [{ file_id: 'other' }] },
       ]);
       const getFiles = jest.fn().mockResolvedValue(['original', 'generated'].map((file_id) => ({
-        file_id, type: 'image/png', width: 128, height: 128, bytes: 100,
+        file_id, user: 'user-1', type: 'image/png', width: 128, height: 128, bytes: 100,
       })));
       const result = await initializeAgent({
         req, res, agent, loadTools, endpointOption: { endpoint: EModelEndpoint.agents },

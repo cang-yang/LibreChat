@@ -1925,7 +1925,11 @@ export async function initializeAgent(
     );
     branchImages = branchReferenceIds
       .map((id) => hydratedFilesById.get(id))
-      .filter((file): file is IMongoFile => !!file?.type?.startsWith('image/') && !!file.width && !!file.height);
+      .filter((file): file is IMongoFile =>
+        !!file?.type?.startsWith('image/') && !!file.width && !!file.height &&
+        String(file.user) === requestFileOwnerScope.userId &&
+        (file.tenantId ?? null) === (requestFileOwnerScope.tenantId ?? null),
+      );
     requestUsageFiles = requestFileIds
       .map((fileId) => hydratedFilesById.get(fileId))
       .filter((file): file is IMongoFile => file != null);

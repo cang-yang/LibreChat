@@ -73,7 +73,9 @@ RUN \
     (cd client && ../node_modules/.bin/jest --runInBand --runTestsByPath \
       src/components/Chat/Messages/Content/__tests__/OpenAIImageGen.test.tsx \
       src/components/Chat/Messages/Content/__tests__/ImageGen.test.tsx \
-      src/components/Chat/Messages/Content/__tests__/WebSearch.test.tsx) && \
+      src/components/Chat/Messages/Content/__tests__/WebSearch.test.tsx && \
+      ../node_modules/.bin/jest --runInBand --runTestsByPath src/components/Chat/Messages/Content/__tests__/LiveParity.test.tsx \
+        -t 'does not label an expanded failed image') && \
     npm prune --omit=dev --no-audit --no-fund && \
     npm cache clean --force
 
