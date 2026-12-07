@@ -11,6 +11,7 @@ import type { TAttachment, PartMetadata } from 'librechat-data-provider';
 import ProgressText from '~/components/Chat/Messages/Content/ProgressText';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import CommandTime, { useCommandClock } from './CommandTime';
+import { useCodePreviewFiles } from '../codePreview';
 import useLazyHighlight from './useLazyHighlight';
 import useToolCallState from './useToolCallState';
 import CodeWindowHeader from './CodeWindowHeader';
@@ -111,6 +112,7 @@ export default function ExecuteCode({
     [attachments, toolCallId],
   );
   const backgroundFailed = backgroundHandle != null && backgroundStatus === 'error';
+  const { local, visible } = useCodePreviewFiles(fileAttachments);
   const cancelledInBackground =
     backgroundCancelled || (backgroundHandle != null && backgroundStatus === 'cancelled');
   const backgroundFinishedText = backgroundHandle
@@ -126,12 +128,12 @@ export default function ExecuteCode({
       initialProgress,
       isSubmitting,
       output,
-      hasInput: !!code,
+      hasInput: !!code || !!local?.length,
       onExpand,
       runStepStatus,
       extraError: backgroundFailed,
       extraCancelled: cancelledInBackground,
-      keepRow: backgroundHandle != null,
+      keepRow: backgroundHandle != null || !!local?.length,
       keepLabelRow: intent != null,
     });
   /** Measured once per card, so the time survives moving from the row into the panel. */
@@ -187,7 +189,7 @@ export default function ExecuteCode({
                 aria-hidden="true"
               />
             }
-            hasInput={!!code?.length}
+            hasInput={!!code?.length || !!local?.length}
             isExpanded={showCode}
           />
         </div>
@@ -248,11 +250,10 @@ export default function ExecuteCode({
               </div>
             )}
           </div>
+          {showCode && !!local?.length && <AttachmentGroup attachments={local} />}
         </div>
       </div>
-      {!hideAttachments && fileAttachments && fileAttachments.length > 0 && (
-        <AttachmentGroup attachments={fileAttachments} />
-      )}
+      {!hideAttachments && !!visible?.length && <AttachmentGroup attachments={visible} />}
     </>
   );
 }

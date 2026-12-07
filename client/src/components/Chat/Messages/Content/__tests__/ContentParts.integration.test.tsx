@@ -337,6 +337,7 @@ const makePhasePart = (start: number, end: number, label: string): TMessageConte
 
 const imageAttachment = (toolCallId: string, name = 'tiny.png'): TAttachment =>
   ({
+    type: 'image/png',
     filename: name,
     filepath: `/files/${name}`,
     width: 16,
@@ -462,6 +463,34 @@ describe('ContentParts integration: MCP image hoist and grouping', () => {
     const groups = screen.getAllByTestId('attachment-group');
     expect(groups).toHaveLength(1);
     expect(groups[0]).toHaveAttribute('data-count', '2');
+  });
+
+  it.each([true, false])('routes code snapshots across phases (streaming: %s)', (streaming) => {
+    const calls = [
+      makeOwnedToolCall(Tools.execute_code, 'check'),
+      makeOwnedToolCall('read_file', 'read'),
+      makeOwnedToolCall(Tools.execute_code, 'inspect'),
+      makeOwnedToolCall('read_file', 'reread'),
+      makeOwnedToolCall(Tools.execute_code, 'deliver'),
+    ];
+    const images = (id: string, names: string[]): TAttachment[] =>
+      names.map((name) => imageAttachment(id, name));
+    renderContentParts({
+      ...baseProps,
+      isSubmitting: streaming,
+      content: [...calls, makePhasePart(0, 2, 'Inspect'), makePhasePart(2, 5, 'Compose')],
+      attachments: [
+        ...images('check', ['a', 'b', 'c']),
+        ...images('read', ['input']),
+        ...images('inspect', ['d', 'e', 'f']),
+        ...images('reread', ['input']),
+        ...images('deliver', ['result', 'alternate']),
+      ],
+    });
+    const paths = screen
+      .queryAllByTestId('attachment-group')
+      .flatMap((group) => (group.getAttribute('data-paths') ?? '').split(',').filter(Boolean));
+    expect(paths).toEqual(streaming ? [] : ['/files/result', '/files/alternate']);
   });
 
   it('marks grouped artifacts as history while another response regenerates', () => {

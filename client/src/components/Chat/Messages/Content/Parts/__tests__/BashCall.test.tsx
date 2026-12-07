@@ -7,6 +7,8 @@ import {
   SoleToolContext,
   ToolContentRequestContext,
 } from '@librechat/chat/react';
+import type { TAttachment } from 'librechat-data-provider';
+import { CodePreviewContext } from '../../codePreview';
 import BashCall from '../BashCall';
 import store from '~/store';
 
@@ -121,6 +123,28 @@ const renderBashCall = (args?: string | Record<string, unknown>, commandField?: 
   );
 
 describe('BashCall status text', () => {
+  it('mounts intermediate images only when their own command row is open', () => {
+    const file = { filename: 'arbitrary.png', filepath: '/files/arbitrary.png' } as TAttachment;
+    render(
+      <RecoilRoot>
+        <CodePreviewContext.Provider value={new Set([file])}>
+          <BashCall
+            initialProgress={1}
+            isSubmitting={false}
+            args={{ command: 'inspect' }}
+            output="done"
+            attachments={[file]}
+            hideAttachments
+          />
+        </CodePreviewContext.Provider>
+      </RecoilRoot>,
+    );
+    expect(screen.queryByTestId('attachment-group')).toBeNull();
+    fireEvent.click(screen.getByTestId('progress-text'));
+    expect(screen.getByTestId('attachment-group')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('progress-text'));
+    expect(screen.queryByTestId('attachment-group')).toBeNull();
+  });
   it.each([undefined, '', '{"command":"sleep 10"', '{"command":"sleep 10","timeout":'])(
     'shows "Writing command" while args are missing or incomplete: %s',
     (args) => {

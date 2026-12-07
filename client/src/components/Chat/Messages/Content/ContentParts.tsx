@@ -4,6 +4,7 @@ import { Constants, ContentTypes, Tools } from 'librechat-data-provider';
 import { PendingSkillCall, Container } from '@librechat/chat/components';
 import {
   hasParallelLanes,
+  isBashProgrammaticToolCall,
   parallelLaneGroups,
   hasPendingApprovalInPart,
   groupActivityPhases,
@@ -52,6 +53,7 @@ import MemoryArtifacts, { hasMemoryArtifacts } from './MemoryArtifacts';
 import { useMCPAppsPolicy } from '~/Providers/MCPAppsPolicyContext';
 import { selectToolCallUIResources } from '~/utils/mcpApps';
 import ActivityPhaseGroup from './ActivityPhaseGroup';
+import { CodePreviewContext } from './codePreview';
 import EditContentParts from './EditContentParts';
 import { EmptyText, AgentUpdate } from './Parts';
 import ApprovalProvider from './ApprovalContext';
@@ -504,6 +506,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
     [attachments, workspaceAttachmentsPartitioned],
   );
   const attachmentMap = useMemo(() => mapAttachments(inlineAttachments), [inlineAttachments]);
+  const codePreviews = useContext(CodePreviewContext);
   const resolvedToolCallStepOwners = useMemo(() => {
     if (toolCallStepOwnersById != null) {
       return toolCallStepOwnersById;
@@ -612,6 +615,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
           continue;
         }
         for (const attachment of attachmentsForPart(part) ?? []) {
+          if (codePreviews.has(attachment)) continue;
           /** No identity means nothing to compare against — two rows that
            *  cannot be told apart are two rows, so both are kept rather than
            *  silently collapsed onto whichever arrived first. */
@@ -631,7 +635,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
       }
       return collected.length > 0 ? collected : undefined;
     },
-    [attachmentsForPart],
+    [attachmentsForPart, codePreviews],
   );
   const completedPhaseKeys = useMemo(() => {
     const indices = new Set<number>();
@@ -883,7 +887,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
             continue;
           }
           for (const attachment of attachmentsForPart(part) ?? []) {
-            seenAttachments.add(attachment);
+            if (!codePreviews.has(attachment)) seenAttachments.add(attachment);
           }
         }
         const groupAttachments = hideAttachments ? undefined : Array.from(seenAttachments);
@@ -895,7 +899,13 @@ const ContentPartsBody = memo(function ContentPartsBody({
         };
       });
     },
-    [attachmentsForPart, fallbackScope, hideAttachments, resolvedToolGroupOccurrences],
+    [
+      attachmentsForPart,
+      codePreviews,
+      fallbackScope,
+      hideAttachments,
+      resolvedToolGroupOccurrences,
+    ],
   );
   const groupedParts = useMemo(
     () => (phaseSegments == null ? groupParts(sequentialParts) : []),
@@ -1458,6 +1468,42 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
     () => partitionWorkspaceChanges(attachments).inlineAttachments,
     [attachments],
   );
+  const codePreviews = useMemo(() => {
+    const previews = new Set<TAttachment>();
+    if (!inlineAttachments.some((file) => file.type?.startsWith('image/'))) return previews;
+    const byId = mapAttachments(inlineAttachments);
+    const owners = buildToolCallStepOwners(props.content);
+    const lastBatch = new Map<string | undefined, TAttachment[]>();
+    for (const part of props.content ?? []) {
+      const call = part?.[ContentTypes.TOOL_CALL] as Agents.ToolCall | undefined;
+      if (
+        !part ||
+        !call ||
+        (call.name !== Tools.bash_tool &&
+          call.name !== Tools.execute_code &&
+          !isBashProgrammaticToolCall(call.name, call.args))
+      )
+        continue;
+      const agent = getPartAgentId(part);
+      const images = filterAttachmentsForPart(
+        byId[getToolCallId(part)],
+        agent,
+        getPartStepId(part),
+        getSiblingStepIds(part, owners),
+      )?.filter((file) => file.type?.startsWith('image/'));
+      if (!images?.length) continue;
+      for (const image of images) previews.add(image);
+      lastBatch.set(agent, images);
+    }
+    // The sandbox reports every written file, with no "deliverable" bit. Keep
+    // every step inspectable; promote the final image batch only after settling.
+    if (!(isSubmitting && isLatestMessage)) {
+      for (const batch of lastBatch.values()) {
+        for (const file of batch) previews.delete(file);
+      }
+    }
+    return previews;
+  }, [props.content, inlineAttachments, isSubmitting, isLatestMessage]);
   const liveRouting = useMemo(
     () => routeNestedAttachments(props.content, inlineAttachments, liveSubagentToolCalls),
     [props.content, inlineAttachments, liveSubagentToolCalls],
@@ -1637,18 +1683,20 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
                 <Sources messageId={messageId} conversationId={conversationId || undefined} />
               </SearchContext.Provider>
             )}
-            <SubagentAttachmentsContext.Provider value={nestedAttachments}>
-              {appContent ?? (
-                <MCPAppSuppressionContext.Provider value={suppressedAppAttachments}>
-                  <SoleToolContext.Provider value={undefined}>
-                    <ContentPartsBody
-                      {...props}
-                      resumeAuthors={props.resumeAuthors ?? messageContent.resumeAuthors}
-                    />
-                  </SoleToolContext.Provider>
-                </MCPAppSuppressionContext.Provider>
-              )}
-            </SubagentAttachmentsContext.Provider>
+            <CodePreviewContext.Provider value={codePreviews}>
+              <SubagentAttachmentsContext.Provider value={nestedAttachments}>
+                {appContent ?? (
+                  <MCPAppSuppressionContext.Provider value={suppressedAppAttachments}>
+                    <SoleToolContext.Provider value={undefined}>
+                      <ContentPartsBody
+                        {...props}
+                        resumeAuthors={props.resumeAuthors ?? messageContent.resumeAuthors}
+                      />
+                    </SoleToolContext.Provider>
+                  </MCPAppSuppressionContext.Provider>
+                )}
+              </SubagentAttachmentsContext.Provider>
+            </CodePreviewContext.Provider>
           </ToolDisclosureContext.Provider>
         </ReasoningDisclosureContext.Provider>
       </MediaContext.Provider>
