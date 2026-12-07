@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Play, RotateCcw, X } from 'lucide-react';
 import { PixelCard } from '@librechat/client';
 import type { Snake, Vector2D } from 'snake-game-engine';
@@ -13,6 +13,7 @@ export default function Waiting({ width, height, progress }: {
   width: string; height: string; progress: number;
 }) {
   const localize = useLocalize();
+  const pattern = useId();
   const [mode, setMode] = useState<'idle' | 'play' | 'end'>('idle');
   const [score, setScore] = useState(0);
   const grid = useRef<SVGGElement>(null);
@@ -76,7 +77,7 @@ export default function Waiting({ width, height, progress }: {
       }}>
       {mode === 'idle' ? <>
         <div className="absolute inset-0 motion-reduce:hidden" aria-hidden="true">
-          <PixelCard disableFocus variant="default" progress={progress} randomness={0.6} width={width} height={height} />
+          <PixelCard noFocus variant="default" progress={progress} randomness={0.6} width={width} height={height} />
         </div>
         <button type="button" title={play} aria-label={play} onClick={() => setMode('play')}
           className="group absolute inset-0 flex items-end justify-end p-3 focus-visible:ring-2 focus-visible:ring-inset">
@@ -94,10 +95,10 @@ export default function Waiting({ width, height, progress }: {
             game.current?.setDirection(Math.abs(dx) > Math.abs(dy) ? { x: Math.sign(dx), y: 0 } : { x: 0, y: Math.sign(dy) });
           }}>
           <svg width="100%" height="100%">
-            <defs><pattern id={`dots-${rows}-${columns}`} width="1" height="1" patternUnits="userSpaceOnUse">
+            <defs><pattern id={pattern} width="1" height="1" patternUnits="userSpaceOnUse">
               <circle cx=".5" cy=".5" r=".075" className="fill-text-secondary opacity-30" />
             </pattern></defs>
-            <rect width="100%" height="100%" fill={`url(#dots-${rows}-${columns})`} />
+            <rect width="100%" height="100%" fill={`url(#${pattern})`} />
           </svg>
           <g ref={grid} />
         </svg>

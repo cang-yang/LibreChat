@@ -105,6 +105,15 @@ describe('OpenAIImageGen', () => {
   });
 
   describe('image delivery', () => {
+    it('removes the waiting game when a real image arrives or the step fails', () => {
+      const { container, rerender } = render(<OpenAIImageGen {...defaultProps} />);
+      expect(container.querySelector('[data-image-wait]')).toBeInTheDocument();
+      rerender(<OpenAIImageGen {...defaultProps} attachments={[{ filepath: '/images/ready.png' } as never]} />);
+      expect(container.querySelector('[data-image-wait]')).toBeNull();
+      expect(screen.getByTestId('image-component')).toBeInTheDocument();
+      rerender(<OpenAIImageGen {...defaultProps} runStepStatus="failed" />);
+      expect(container.querySelector('[data-image-wait]')).toBeNull();
+    });
     it('does not mark a closed step successful while the attachment is still arriving', () => {
       render(<OpenAIImageGen {...defaultProps} initialProgress={1} runStepStatus="completed" />);
       expect(screen.getByTestId('progress-text')).toHaveAttribute('data-error', 'false');

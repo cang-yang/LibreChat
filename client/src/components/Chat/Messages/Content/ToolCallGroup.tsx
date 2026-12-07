@@ -47,6 +47,7 @@ import { StackedToolIcons } from './ToolOutput';
 import { mapAttachments } from '~/utils/map';
 import { getSourceDomains } from './sources';
 import { AttachmentGroup } from './Parts';
+import Hoisted from './Parts/OpenAIImageGen/Hoisted';
 import SearchVerticals from './verticals';
 
 interface ToolCallGroupProps {
@@ -751,6 +752,8 @@ export default function ToolCallGroup({
             </div>
           )}
         </div>
+        {isSubmitting && !withinActivityPhase && groupAttachments != null &&
+          <Hoisted parts={parts.map(({ part }) => part)} attachments={groupAttachments} />}
         {groupAttachments && groupAttachments.length > 0 && (
           <>
             <SearchVerticals attachments={groupAttachments} />

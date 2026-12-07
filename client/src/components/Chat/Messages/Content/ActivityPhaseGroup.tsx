@@ -52,6 +52,7 @@ import { getSourceDomains } from './sources';
 import { mapAttachments } from '~/utils/map';
 import { AttachmentGroup } from './Parts';
 import SearchVerticals from './verticals';
+import Hoisted from './Parts/OpenAIImageGen/Hoisted';
 import { cn } from '~/utils';
 
 export { PhaseLabel } from '@librechat/chat/components';
@@ -719,6 +720,7 @@ export default function ActivityPhaseGroup({
   return (
     <>
       {group}
+      {liveParts && <Hoisted parts={liveParts} attachments={attachments} />}
       {media}
       {cursor}
     </>
