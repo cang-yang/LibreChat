@@ -27,11 +27,6 @@ jest.mock('~/components/Chat/Messages/Content/Image', () => ({
   ),
 }));
 
-jest.mock('@librechat/client', () => ({
-  PixelCard: ({ progress }: { progress: number }) => (
-    <div data-testid="pixel-card" data-progress={progress} />
-  ),
-}));
 
 jest.mock('../ToolOutput', () => ({
   ToolIcon: ({ type, isAnimating }: { type: string; isAnimating?: boolean }) => (
@@ -126,15 +121,17 @@ describe('OpenAIImageGen', () => {
     });
   });
 
-  describe('PixelCard visibility', () => {
-    it('shows PixelCard when progress < 1', () => {
+  describe('waiting animation visibility', () => {
+    it('shows a dot pattern and a repeating animation before any interaction', () => {
       render(<OpenAIImageGen {...defaultProps} initialProgress={0.5} />);
-      expect(screen.getByTestId('pixel-card')).toBeInTheDocument();
+      const idle = document.querySelector('[data-image-wait="idle"]');
+      expect(idle?.querySelector('pattern circle')).toBeInTheDocument();
+      expect(idle?.querySelector('animate[repeatCount="indefinite"]')).toBeInTheDocument();
     });
 
-    it('hides PixelCard when progress >= 1', () => {
+    it('removes the waiting surface when generation is complete', () => {
       render(<OpenAIImageGen {...defaultProps} initialProgress={1} isSubmitting={false} />);
-      expect(screen.queryByTestId('pixel-card')).not.toBeInTheDocument();
+      expect(document.querySelector('[data-image-wait]')).not.toBeInTheDocument();
     });
   });
 

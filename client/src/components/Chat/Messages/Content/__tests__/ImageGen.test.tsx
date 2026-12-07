@@ -59,11 +59,6 @@ jest.mock('../Parts/OpenAIImageGen/ProgressText', () => ({
   ),
 }));
 
-jest.mock('@librechat/client', () => ({
-  PixelCard: (props: Record<string, unknown>) => (
-    <div data-testid="pixel-card" data-progress={props.progress} />
-  ),
-}));
 
 jest.mock('~/components/Chat/Messages/Content/Image', () => ({
   __esModule: true,
@@ -130,7 +125,7 @@ describe('ImageGen - LGCY-01: Modern visual patterns', () => {
     expect(document.querySelector('.progress-circle')).toBeNull();
   });
 
-  it('renders PixelCard during agent-style image generation', () => {
+  it('renders the idle waiting surface during agent-style image generation', () => {
     renderImageGen({
       isSubmitting: true,
       initialProgress: 0.5,
@@ -138,7 +133,7 @@ describe('ImageGen - LGCY-01: Modern visual patterns', () => {
       args: '{"size":"1024x1024"}',
     });
 
-    expect(screen.getByTestId('pixel-card')).toBeInTheDocument();
+    expect(document.querySelector('[data-image-wait="idle"] pattern circle')).toBeInTheDocument();
   });
 });
 
