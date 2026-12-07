@@ -22,6 +22,7 @@ import type { Endpoint } from '~/common';
 import { useModelCatalog, useGetEndpointsQuery, useListAssistantsQuery } from '~/data-provider';
 import { useHasAccess, useShowMarketplace } from '~/hooks';
 import { resolveProviderIcon } from './useProviderIcon';
+import { applyModelMenu } from './modelMenu';
 import { mapEndpoints } from '~/utils';
 
 const defaultInterface = getConfigDefaults().interface;
@@ -244,7 +245,15 @@ export const useEndpoints = ({
         ep !== EModelEndpoint.azureAssistants &&
         modelsQuery.data[ep] !== undefined
       ) {
-        result.models = modelsQuery.data?.[ep]?.map((model) => ({
+        const models = modelsQuery.data[ep] ?? [];
+        const rules = getEndpointField(endpointsConfig, ep, 'modelMenu');
+        const menu = rules?.length ? applyModelMenu(models, rules) : undefined;
+        if (menu) {
+          result.modelLabels = menu.labels;
+          result.modelMenuEmpty =
+            !isLoading && !isUnavailable && models.length > 0 && menu.visible.length === 0;
+        }
+        result.models = (menu?.visible ?? models).map((model) => ({
           name: model,
           isGlobal: false,
         }));

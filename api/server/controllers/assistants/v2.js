@@ -8,7 +8,7 @@ const {
   getAssistantToolDefinitions,
   toProviderToolDefinition,
 } = require('~/server/services/MCP');
-const { manifestToolMap, isAgentsOnlyTool } = require('~/app/clients/tools');
+const { manifestToolMap, isAgentsOnlyTool } = require('~/app/clients/tools/manifest');
 const { updateAssistantDoc, getRoleByName } = require('~/models');
 const { getOpenAIClient } = require('./helpers');
 

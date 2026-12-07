@@ -12,6 +12,21 @@ const baseEndpoint = {
   models: { default: ['claude-sonnet-4-5'] },
 };
 
+it('advertises display rules without replacing upstream discovery or exposing credentials', () => {
+  const modelMenu = [{ model: 'vendor/one.2', label: 'Writing model', rank: 0 }];
+  const endpoint = {
+    ...baseEndpoint,
+    name: 'New API',
+    models: { ...baseEndpoint.models, fetch: true },
+    modelMenu,
+  };
+  const config = loadCustomEndpointsConfig([endpoint])?.['New API'];
+  expect(config?.modelMenu).toEqual(modelMenu);
+  expect(config).not.toHaveProperty('apiKey');
+  expect(config).not.toHaveProperty('baseURL');
+  expect(endpoint.models).toEqual({ default: ['claude-sonnet-4-5'], fetch: true });
+});
+
 describe('loadCustomEndpointsConfig – native provider param set', () => {
   it('synthesizes defaultParamsEndpoint from provider so the UI shows the right params', () => {
     const config = loadCustomEndpointsConfig([

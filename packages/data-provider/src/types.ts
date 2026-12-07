@@ -20,6 +20,7 @@ import type {
   CodeEnvironmentUserConfigSchema,
   CodeEnvironmentUserSettings,
   TAgentsEndpoint,
+  TModelMenuRule,
 } from './config';
 import type { BalanceRefillMode, RefillIntervalUnit } from './balance';
 import type { StatefulCodeEnvironment } from './stateful-code';
@@ -674,6 +675,7 @@ export type ResponsesApiRoute = {
 export type ResponsesApiRouting = Record<string, ResponsesApiRoute>;
 
 export type TConfig = {
+  modelMenu?: TModelMenuRule[];
   responsesApiRouting?: ResponsesApiRouting;
   /** Azure model name -> the `reasoning_effort` values its deployment declares. */
   modelReasoningEfforts?: Record<string, string[]>;

@@ -172,6 +172,23 @@ describe('SearchResults', () => {
     expect(mockToggleFavoriteAgent).toHaveBeenCalledWith('agent-1');
   });
 
+  it('finds a model by display name and still selects its original model ID', () => {
+    const endpoint = {
+      ...anthropicEndpoint,
+      modelLabels: new Map([['claude-opus-4-6', 'Writing partner']]),
+    };
+    render(<SearchResults results={[endpoint]} localize={localize} searchValue="writing" />);
+    const item = screen.getByRole('menuitem', { name: /Writing partner/ });
+    fireEvent.click(item);
+    expect(mockHandleSelectModel).toHaveBeenCalledWith(endpoint, 'claude-opus-4-6');
+  });
+
+  it('does not offer an endpoint when all of its model menu entries are hidden', () => {
+    const endpoint = { ...anthropicEndpoint, modelMenuEmpty: true, models: [] };
+    render(<SearchResults results={[endpoint]} localize={localize} searchValue="anthropic" />);
+    expect(screen.queryByRole('menuitem')).not.toBeInTheDocument();
+  });
+
   it('does not mark model as selected when a spec is active', () => {
     mockSelectedValues = {
       endpoint: 'anthropic',

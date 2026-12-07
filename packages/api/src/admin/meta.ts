@@ -61,6 +61,7 @@ export const ADMIN_CONFIG_FEATURES: Readonly<AdminConfigFeatures> = {
   renameHints: true,
   azureGroupMergeKey: true,
   customParamsExpansion: true,
+  modelMenu: true,
   specInterfaceRederive: true,
   endpointRederive: true,
 };
