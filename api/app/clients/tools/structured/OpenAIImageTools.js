@@ -23,13 +23,16 @@ const moderationBlockedMessage =
   '[moderation_blocked] The image request was blocked by the provider. Do not repeat this request.';
 
 const imageFailureMessages = {
-  unsupported_background: 'The configured image provider cannot generate transparent backgrounds. Do not substitute an opaque image without asking.',
+  unsupported_background:
+    'The configured image provider cannot generate transparent backgrounds. Do not substitute an opaque image without asking.',
   unsupported_count: 'The configured image provider supports one image per request.',
-  reference_unavailable: 'One or more reference images are unavailable. Ask the user to attach or identify the image again; do not substitute text-only generation.',
+  reference_unavailable:
+    'One or more reference images are unavailable. Ask the user to attach or identify the image again; do not substitute text-only generation.',
   reference_read_failed: 'The reference image could not be read. No edit was sent.',
   invalid_request: 'The image provider rejected this request or its parameters.',
   rate_limited: 'The image provider is temporarily rate limited.',
-  provider_unavailable: 'The image provider could not finish the request. No image was delivered; do not retry on your own.',
+  provider_unavailable:
+    'The image provider could not finish the request. No image was delivered; do not retry on your own.',
   invalid_image: 'The image provider did not return a usable image.',
   moderation_blocked: moderationBlockedMessage,
   attachment_save_failed: 'An image was returned but could not be saved to the chat.',
@@ -39,15 +42,19 @@ const imageFailureMessages = {
 function reportImageFailure(operation, reason, error, req) {
   const status = error?.status ?? error?.response?.status;
   const code = error?.code ?? error?.error?.code ?? error?.response?.data?.error?.code;
-  const requestId = error?.request_id ?? error?.headers?.get?.('x-request-id') ??
+  const requestId =
+    error?.request_id ??
+    error?.headers?.get?.('x-request-id') ??
     error?.response?.headers?.['x-request-id'];
   logger.warn('[ImageGenOAI] Image request did not deliver an attachment', {
     operation,
     reason,
     status: Number.isInteger(status) ? status : undefined,
     providerCode: typeof code === 'string' && /^[a-z0-9_-]{1,80}$/i.test(code) ? code : undefined,
-    providerRequestId: typeof requestId === 'string' && /^[a-z0-9_-]{1,100}$/i.test(requestId)
-      ? requestId : undefined,
+    providerRequestId:
+      typeof requestId === 'string' && /^[a-z0-9_-]{1,100}$/i.test(requestId)
+        ? requestId
+        : undefined,
     requestId: req?.id,
   });
   return [`Error processing tool: ${imageFailureMessages[reason]}`, {}];
@@ -56,12 +63,18 @@ function reportImageFailure(operation, reason, error, req) {
 function providerFailure(operation, error, signal, req) {
   const status = error?.status ?? error?.response?.status;
   const code = error?.error?.code ?? error?.response?.data?.error?.code ?? error?.code;
-  const reason = signal?.aborted ? 'cancelled'
-    : status === 400 && code === 'moderation_blocked' ? 'moderation_blocked'
-    : code === 'image_generation_failed' ? 'invalid_image'
-    : status === 429 ? 'rate_limited'
-    : Number.isInteger(status) && status >= 400 && status < 500 && status !== 408
-      ? 'invalid_request' : 'provider_unavailable';
+  let reason = 'provider_unavailable';
+  if (signal?.aborted) {
+    reason = 'cancelled';
+  } else if (status === 400 && code === 'moderation_blocked') {
+    reason = 'moderation_blocked';
+  } else if (code === 'image_generation_failed') {
+    reason = 'invalid_image';
+  } else if (status === 429) {
+    reason = 'rate_limited';
+  } else if (Number.isInteger(status) && status >= 400 && status < 500 && status !== 408) {
+    reason = 'invalid_request';
+  }
   return reportImageFailure(operation, reason, error, req);
 }
 
@@ -108,6 +121,7 @@ function createAbortHandler() {
  * @param {MongoFile[]} [fields.imageFiles] - The images to be used for editing
  * @param {string} [fields.imageOutputType] - The image output type configuration
  * @param {string} [fields.fileStrategy] - The file storage strategy
+ * @param {typeof import('~/server/services/Files/process').saveBase64Image} [fields.saveBase64Image]
  * @returns {Array<ReturnType<tool>>} - Array of image tools
  */
 function createOpenAIImageTools(fields = {}) {
@@ -117,7 +131,7 @@ function createOpenAIImageTools(fields = {}) {
   if (!override && !fields.isAgent) {
     throw new Error('This tool is only available for agents.');
   }
-  const { req } = fields;
+  const { req, saveBase64Image } = fields;
   const imageOutputType = fields.imageOutputType || EImageOutputType.PNG;
   const appFileStrategy = fields.fileStrategy;
 
@@ -164,12 +178,19 @@ function createOpenAIImageTools(fields = {}) {
     const actors = imageTurns.get(req) ?? new Map();
     imageTurns.set(req, actors);
     const actor = fields.agentId ?? '';
-    turn = actors.get(actor) ?? { outputs: new Map(), uncertain: false, blocked: false, invalidCalls: 0 };
+    turn = actors.get(actor) ?? {
+      outputs: new Map(),
+      uncertain: false,
+      blocked: false,
+      invalidCalls: 0,
+    };
     actors.set(actor, turn);
   }
   const stopAfterFailure = () => [
-    turn.blocked ? `Error processing tool: ${moderationBlockedMessage}` :
-      'Error processing tool: A previous image request in this turn may have reached the provider. Do not submit another; tell the user and wait for confirmation in a new message.', {},
+    turn.blocked
+      ? `Error processing tool: ${moderationBlockedMessage}`
+      : 'Error processing tool: A previous image request in this turn may have reached the provider. Do not submit another; tell the user and wait for confirmation in a new message.',
+    {},
   ];
   function upstreamFailure(operation, error, signal) {
     const status = error?.status ?? error?.response?.status;
@@ -195,8 +216,6 @@ function createOpenAIImageTools(fields = {}) {
     const url = `data:image/${mimeType};base64,${base64Image}`;
     let file;
     try {
-      // File processing loads the tool registry during startup. Resolve the completed export at runtime.
-      const { saveBase64Image } = require('~/server/services/Files/process');
       file = await saveBase64Image(url, {
         req,
         file_id: fileId,
@@ -215,11 +234,17 @@ function createOpenAIImageTools(fields = {}) {
       return reportImageFailure(operation, 'cancelled', null, req);
     }
     turn?.outputs.set(file.file_id, file);
-    return [[{
-      type: ContentTypes.TEXT,
-      text: 'The image is attached. Respond briefly in the user language without adding links or calling the tool again.' +
-        `\\n\\ngenerated_image_id: "${file.file_id}"`,
-    }], { persistedCodexImage: file }];
+    return [
+      [
+        {
+          type: ContentTypes.TEXT,
+          text:
+            'The image is attached. Respond briefly in the user language without adding links or calling the tool again.' +
+            `\\n\\ngenerated_image_id: "${file.file_id}"`,
+        },
+      ],
+      { persistedCodexImage: file },
+    ];
   }
 
   /**
@@ -285,28 +310,30 @@ function createOpenAIImageTools(fields = {}) {
         // Codex Proxy's account-mode image endpoint accepts one image per request.
         const viaCodex = isCodex;
         resp = await openai.images.generate(
-          viaCodex ? {
-            model: imageModel,
-            prompt: prompt.trim(),
-            n: 1,
-            size: size === 'auto' ? '1024x1024' : size,
-            quality: quality === 'high' ? 'hd' : 'standard',
-            background,
-            output_format: 'png',
-            response_format: 'b64_json',
-          } : {
-            model: imageModel,
-            prompt: replaceUnwantedChars(prompt),
-            n: Math.min(Math.max(1, n), 10),
-            background,
-            output_format,
-            output_compression:
-              output_format === EImageOutputType.WEBP || output_format === EImageOutputType.JPEG
-                ? output_compression
-                : undefined,
-            quality,
-            size,
-          },
+          viaCodex
+            ? {
+                model: imageModel,
+                prompt: prompt.trim(),
+                n: 1,
+                size: size === 'auto' ? '1024x1024' : size,
+                quality: quality === 'high' ? 'hd' : 'standard',
+                background,
+                output_format: 'png',
+                response_format: 'b64_json',
+              }
+            : {
+                model: imageModel,
+                prompt: replaceUnwantedChars(prompt),
+                n: Math.min(Math.max(1, n), 10),
+                background,
+                output_format,
+                output_compression:
+                  output_format === EImageOutputType.WEBP || output_format === EImageOutputType.JPEG
+                    ? output_compression
+                    : undefined,
+                quality,
+                size,
+              },
           {
             signal: derivedSignal,
             ...(viaCodex ? { maxRetries: 0, timeout: 180_000 } : {}),
@@ -324,7 +351,12 @@ function createOpenAIImageTools(fields = {}) {
       }
 
       if (isCodex) {
-        return attachCodexImage('generate', resp?.data?.[0]?.b64_json, EImageOutputType.PNG, runnableConfig?.signal);
+        return attachCodexImage(
+          'generate',
+          resp?.data?.[0]?.b64_json,
+          EImageOutputType.PNG,
+          runnableConfig?.signal,
+        );
       }
       if (!resp) {
         return returnValue(
@@ -357,7 +389,7 @@ function createOpenAIImageTools(fields = {}) {
           type: ContentTypes.TEXT,
           text:
             (baseURL === process.env.LC_CODEX_IMAGE_BASE_URL
-              ? 'Image generation succeeded and the image is attached in this chat. Now send a short, non-empty confirmation in the user\'s language, without repeating the prompt, adding a link, or calling the tool again.'
+              ? "Image generation succeeded and the image is attached in this chat. Now send a short, non-empty confirmation in the user's language, without repeating the prompt, adding a link, or calling the tool again."
               : displayMessage) + `\n\ngenerated_image_id: "${file_ids[0]}"`,
         },
       ];
@@ -428,10 +460,14 @@ function createOpenAIImageTools(fields = {}) {
       if (isCodex && idsToFetch.length && requestFilesMap.size > 0) {
         if (turn) turn.invalidCalls++;
         const choices = [...requestFilesMap.keys()].join(', ');
-        return [`Error processing tool: No edit was sent. Unknown image reference. Available file IDs: ${choices}. ${
-          turn?.invalidCalls > 1 ? 'Stop and ask which listed image is intended; do not retry.' :
-          'Correct the selection once using the listed IDs, or ask which listed image is intended. No reupload is needed.'
-        }`, {}];
+        return [
+          `Error processing tool: No edit was sent. Unknown image reference. Available file IDs: ${choices}. ${
+            turn?.invalidCalls > 1
+              ? 'Stop and ask which listed image is intended; do not retry.'
+              : 'Correct the selection once using the listed IDs, or ask which listed image is intended. No reupload is needed.'
+          }`,
+          {},
+        ];
       }
       if (!isCodex && idsToFetch.length) {
         const fetchedFiles = await getFiles(
@@ -450,7 +486,10 @@ function createOpenAIImageTools(fields = {}) {
           orderedFiles[indexOfMissing[file.file_id]] = file;
         }
       }
-      if (isCodex && (orderedFiles.length === 0 || Array.from(orderedFiles).some((file) => !file))) {
+      if (
+        isCodex &&
+        (orderedFiles.length === 0 || Array.from(orderedFiles).some((file) => !file))
+      ) {
         if (turn) turn.invalidCalls++;
         return reportImageFailure('edit', 'reference_unavailable', null, req);
       }
@@ -537,7 +576,12 @@ function createOpenAIImageTools(fields = {}) {
         }
         const response = await axios.post('/images/edits', formData, axiosConfig);
         if (isCodex) {
-          return attachCodexImage('edit', response?.data?.data?.[0]?.b64_json, EImageOutputType.PNG, runnableConfig?.signal);
+          return attachCodexImage(
+            'edit',
+            response?.data?.data?.[0]?.b64_json,
+            EImageOutputType.PNG,
+            runnableConfig?.signal,
+          );
         }
 
         if (!response.data || !response.data.data || !response.data.data.length) {
@@ -590,9 +634,18 @@ function createOpenAIImageTools(fields = {}) {
   if (turn) {
     for (const imageTool of tools) {
       const invoke = imageTool.invoke.bind(imageTool);
-      const paused = tool(async () => [
-        'Error processing tool: 本轮修正后参数仍不正确，未向图片服务提交此次请求。请停止调用；若参考图不明确，请询问用户指的是哪张，不要要求重复上传。', {},
-      ], { name: imageTool.name, description: 'Image call paused', schema: { type: 'object', properties: {} }, responseFormat: 'content_and_artifact' });
+      const paused = tool(
+        async () => [
+          'Error processing tool: 本轮修正后参数仍不正确，未向图片服务提交此次请求。请停止调用；若参考图不明确，请询问用户指的是哪张，不要要求重复上传。',
+          {},
+        ],
+        {
+          name: imageTool.name,
+          description: 'Image call paused',
+          schema: { type: 'object', properties: {} },
+          responseFormat: 'content_and_artifact',
+        },
+      );
       imageTool.invoke = async (args, config) => {
         if (turn.invalidCalls >= 2) return paused.invoke({}, config);
         try {

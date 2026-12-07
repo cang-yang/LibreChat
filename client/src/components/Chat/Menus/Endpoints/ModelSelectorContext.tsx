@@ -109,7 +109,7 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
         return endpoint.assistantNames?.[model] ?? model;
       }
 
-      return model;
+      return endpoint.modelLabels?.get(model) ?? model;
     },
     [agentsMap],
   );

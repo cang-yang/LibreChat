@@ -88,6 +88,8 @@ export interface FetchModelsParams {
   userObject?: Partial<IUser>;
   /** Skip MODEL_QUERIES cache (e.g., for user-provided keys) */
   skipCache?: boolean;
+  /** Bypass a cached model list and publish a fresh one if it is shareable. */
+  refreshCache?: boolean;
 }
 
 function applyUserProvidedBaseURLProtection(
@@ -200,6 +202,7 @@ export async function fetchModels({
   headers,
   userObject,
   skipCache = false,
+  refreshCache = false,
 }: FetchModelsParams): Promise<string[]> {
   let models: string[] = [];
   const isCustomAnthropic = provider === EModelEndpoint.anthropic;
@@ -237,7 +240,7 @@ export async function fetchModels({
   const shouldCache = !skipCache && !(userIdQuery && user) && !hasUserScopedHeaders;
   const cacheKey = shouldCache ? modelsCacheKey(baseURL ?? '', apiKey, provider) : '';
   const modelsCache = shouldCache ? standardCache(CacheKeys.MODEL_QUERIES) : null;
-  if (modelsCache && cacheKey) {
+  if (modelsCache && cacheKey && !refreshCache) {
     const cachedModels = await modelsCache.get(cacheKey);
     if (cachedModels) {
       if (createTokenConfig && tokenKey) {

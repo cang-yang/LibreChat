@@ -17,6 +17,8 @@ jest.mock('@librechat/data-schemas', () => ({
 
 jest.mock('@librechat/api', () => ({
   formatToolError: jest.requireActual('@librechat/api').formatToolError,
+  isCodexImageRoute: jest.requireActual('@librechat/api').isCodexImageRoute,
+  imageReferenceLabel: jest.requireActual('@librechat/api').imageReferenceLabel,
   logAxiosError: jest.fn(),
   oaiToolkit: {
     image_gen_oai: {
@@ -54,6 +56,7 @@ describe('OpenAIImageTools - IMAGE_GEN_OAI_MODEL environment variable', () => {
     delete process.env.IMAGE_GEN_OAI_MODEL;
     delete process.env.IMAGE_GEN_OAI_BASEURL;
     delete process.env.IMAGE_GEN_OAI_AZURE_API_VERSION;
+    delete process.env.LC_CODEX_IMAGE_BASE_URL;
 
     axios.post.mockResolvedValue({
       data: { data: [{ b64_json: 'base64-encoded-image-data' }] },
@@ -95,6 +98,25 @@ describe('OpenAIImageTools - IMAGE_GEN_OAI_MODEL environment variable', () => {
         },
       ],
     });
+
+  it('returns a Codex image attachment using the injected storage function', async () => {
+    process.env.LC_CODEX_IMAGE_BASE_URL = 'https://images.example.test/v1';
+    process.env.IMAGE_GEN_OAI_BASEURL = process.env.LC_CODEX_IMAGE_BASE_URL;
+    const req = { user: { id: 'test-user' } };
+    const file = { file_id: 'saved-image', filepath: '/images/test-user/image.png' };
+    const saveBase64Image = jest.fn().mockResolvedValue(file);
+    const [imageGenTool] = createOpenAIImageTools({ isAgent: true, req, saveBase64Image });
+
+    const [content, artifact] = await imageGenTool.func({ prompt: 'An abstract ink print' });
+
+    expect(saveBase64Image).toHaveBeenCalledTimes(1);
+    expect(saveBase64Image).toHaveBeenCalledWith(
+      'data:image/png;base64,base64-encoded-image-data',
+      expect.objectContaining({ req, filename: 'generated-image' }),
+    );
+    expect(content[0].text).toContain('saved-image');
+    expect(artifact).toEqual({ persistedCodexImage: file });
+  });
 
   it.each([undefined, ''])('defaults generation when IMAGE_GEN_OAI_MODEL=%j', async (model) => {
     if (model !== undefined) {

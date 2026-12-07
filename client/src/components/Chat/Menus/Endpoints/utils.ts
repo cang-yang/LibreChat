@@ -21,6 +21,8 @@ export function filterItems<
     value?: string;
     hasModels?: boolean;
     models?: Array<{ name: string; isGlobal?: boolean }>;
+    modelLabels?: ReadonlyMap<string, string>;
+    modelMenuEmpty?: boolean;
     searchAliases?: string[];
     showMarketplace?: boolean;
   },
@@ -58,7 +60,10 @@ export function filterItems<
 
     if (item.models && item.models.length > 0) {
       return item.models.some((modelId) => {
-        if (modelId.name.toLowerCase().includes(searchTermLower)) {
+        if (
+          modelId.name.toLowerCase().includes(searchTermLower) ||
+          item.modelLabels?.get(modelId.name)?.toLowerCase().includes(searchTermLower)
+        ) {
           return true;
         }
 
@@ -87,8 +92,11 @@ export function filterItems<
 export function shouldRenderEndpointOption(endpoint: {
   value?: string;
   hasModels?: boolean;
+  modelMenuEmpty?: boolean;
 }): boolean {
-  return !isAgentsEndpoint(endpoint.value) || endpoint.hasModels === true;
+  return (
+    !endpoint.modelMenuEmpty && (!isAgentsEndpoint(endpoint.value) || endpoint.hasModels === true)
+  );
 }
 
 export function filterModels(
@@ -104,7 +112,7 @@ export function filterModels(
   }
 
   return models.filter((modelId) => {
-    let modelName = modelId;
+    let modelName = endpoint.modelLabels?.get(modelId) ?? modelId;
 
     if (isAgentsEndpoint(endpoint.value) && agentsMap && agentsMap[modelId]) {
       modelName = agentsMap[modelId]?.name || modelId;
@@ -118,7 +126,10 @@ export function filterModels(
         typeof assistant.name === 'string' && assistant.name ? (assistant.name as string) : modelId;
     }
 
-    return modelName.toLowerCase().includes(searchTermLower);
+    return (
+      modelName.toLowerCase().includes(searchTermLower) ||
+      modelId.toLowerCase().includes(searchTermLower)
+    );
   });
 }
 
@@ -237,7 +248,7 @@ export const getDisplayValue = ({
       return endpoint.assistantNames[selectedValues.model];
     }
 
-    return selectedValues.model;
+    return endpoint.modelLabels?.get(selectedValues.model) ?? selectedValues.model;
   }
 
   if (selectedValues.endpoint) {

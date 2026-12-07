@@ -68,6 +68,7 @@ const {
 } = require('~/server/services/MCP');
 const { getMCPRequestContext } = require('~/server/services/MCPRequestContext');
 const { createOpenIDSessionTokenProvider } = require('~/server/services/OpenIDSessionRefresh');
+const { saveBase64Image } = require('~/server/services/Files/process');
 const { createFileSearchTool, primeFiles: primeSearchFiles } = require('./fileSearch');
 const { primeFiles: primeCodeFiles } = require('~/server/services/Files/Code/process');
 const { loadAuthValues } = require('~/server/services/Tools/credentials');
@@ -188,6 +189,7 @@ const loadTools = async ({
         imageOutputType,
         fileStrategy,
         imageFiles,
+        saveBase64Image,
       });
     },
     gemini_image_gen: async (_toolContextMap, dynamicToolContextMap) => {

@@ -1114,6 +1114,7 @@ export type AdminConfigFeatureFlag =
   | 'renameHints'
   | 'azureGroupMergeKey'
   | 'customParamsExpansion'
+  | 'modelMenu'
   | 'specInterfaceRederive'
   | 'endpointRederive';
 

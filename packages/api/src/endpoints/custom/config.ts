@@ -181,6 +181,7 @@ export function loadCustomEndpointsConfig(
         userProvide: isUserProvided(resolvedApiKey) || userProvideURL,
         userProvideURL,
         customParams: resolvedCustomParams,
+        ...(endpoint.modelMenu !== undefined && { modelMenu: endpoint.modelMenu }),
         modelDisplayLabel,
         iconURL,
         providerId: resolveEndpointProviderId({

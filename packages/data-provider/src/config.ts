@@ -2571,6 +2571,18 @@ export const paramDefinitionSchema = z.object({
   selectPlaceholderCode: z.boolean().optional(),
 });
 
+export const modelMenuSchema = z.array(
+  z
+    .object({
+      model: z.string().min(1),
+      hidden: z.boolean().optional(),
+      label: z.string().min(1).max(120).optional(),
+      rank: z.number().int().nonnegative().optional(),
+    })
+    .strict(),
+);
+export type TModelMenuRule = z.infer<typeof modelMenuSchema>[number];
+
 export const endpointSchema = baseEndpointSchema.merge(
   z.object({
     name: z.string().refine((value) => !eModelEndpointSchema.safeParse(value).success, {
@@ -2590,6 +2602,7 @@ export const endpointSchema = baseEndpointSchema.merge(
       fetch: z.boolean().optional(),
       userIdQuery: z.boolean().optional(),
     }),
+    modelMenu: modelMenuSchema.optional(),
     iconURL: z.string().optional(),
     modelDisplayLabel: z.string().optional(),
     /**
