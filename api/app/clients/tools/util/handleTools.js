@@ -183,6 +183,7 @@ const loadTools = async ({
       return createOpenAIImageTools({
         ...authValues,
         isAgent: !!agent,
+        agentId: agent?.id,
         req: options.req,
         imageOutputType,
         fileStrategy,

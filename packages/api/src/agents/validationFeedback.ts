@@ -123,6 +123,19 @@ export function toolValidationFeedback(
     }
   }
   const invalidTypes = invalid.length ? ` Invalid field types: ${invalid.join(', ')}.` : '';
+  if (
+    toolName === 'image_gen_oai' && schema && 'properties' in schema &&
+    schema.properties && typeof schema.properties === 'object' &&
+    'background' in schema.properties && input && typeof input === 'object'
+  ) {
+    const field = schema.properties.background;
+    const value = Object.getOwnPropertyDescriptor(input, 'background')?.value;
+    if (value !== undefined && field && typeof field === 'object' && 'enum' in field &&
+      Array.isArray(field.enum) && field.enum.length === 2 &&
+      field.enum.includes('auto') && field.enum.includes('opaque') && !field.enum.includes(value)) {
+      return 'No image request was sent. Invalid background: only auto and opaque are supported. Do not repeat these arguments. If transparency was requested, explain the limitation; otherwise omit background and correct the call once. For a reference image, use image_edit_oai instead.';
+    }
+  }
   const polling =
     canCheckBackground &&
     input != null &&

@@ -2573,6 +2573,48 @@ describe('initializeAgent — attachment scoping', () => {
     },
   );
 
+  it('exposes only the current branch images for Codex editing without replaying their bytes', async () => {
+    const oldBase = process.env.IMAGE_GEN_OAI_BASEURL;
+    const oldRoute = process.env.LC_CODEX_IMAGE_BASE_URL;
+    const url = 'https://images.invalid/v1';
+    process.env.IMAGE_GEN_OAI_BASEURL = process.env.LC_CODEX_IMAGE_BASE_URL = url;
+    try {
+      const { agent, req, res, loadTools, db } = createMocks({
+        loadedToolDefinitions: [{ name: 'image_gen_oai' }],
+      });
+      agent.tools = ['image_gen_oai'];
+      mockExtractLibreChatParams.mockReturnValueOnce({ resendFiles: false, modelOptions: {} });
+      mockGetThreadData.mockImplementationOnce(realUtils.getThreadData);
+      const { filterFilesByEndpointRuntimeConfig } = jest.requireMock('~/files');
+      filterFilesByEndpointRuntimeConfig.mockImplementation((_config: unknown, { files }: { files: IMongoFile[] }) => files);
+      const getMessages = jest.fn().mockResolvedValue([
+        { messageId: 'first', files: [{ file_id: 'original' }] },
+        { messageId: 'next', parentMessageId: 'first', attachments: [{ file_id: 'generated' }] },
+        { messageId: 'sibling', parentMessageId: 'first', files: [{ file_id: 'other' }] },
+      ]);
+      const getFiles = jest.fn().mockResolvedValue(['original', 'generated'].map((file_id) => ({
+        file_id, type: 'image/png', width: 128, height: 128, bytes: 100,
+      })));
+      const result = await initializeAgent({
+        req, res, agent, loadTools, endpointOption: { endpoint: EModelEndpoint.agents },
+        conversationId: 'conv-1', parentMessageId: 'next',
+        allowedProviders: new Set([Providers.OPENAI]), isInitialAgent: true,
+      }, { ...db, getMessages, getFiles });
+      expect(getMessages.mock.calls[0][0]).toEqual({ conversationId: 'conv-1', user: 'user-1' });
+      expect(getFiles.mock.calls[0][0]).toMatchObject({
+        user: 'user-1', $or: [{ file_id: { $in: [] } }, { file_id: { $in: ['generated', 'original'] }, tenantId: null }],
+      });
+      expect(result.tool_resources?.image_edit?.files?.map(f => f.file_id)).toEqual(['generated', 'original']);
+      expect(result.requestAttachments ?? []).toEqual([]);
+      expect(db.updateFilesUsage).not.toHaveBeenCalled();
+    } finally {
+      if (oldBase == null) delete process.env.IMAGE_GEN_OAI_BASEURL;
+      else process.env.IMAGE_GEN_OAI_BASEURL = oldBase;
+      if (oldRoute == null) delete process.env.LC_CODEX_IMAGE_BASE_URL;
+      else process.env.LC_CODEX_IMAGE_BASE_URL = oldRoute;
+    }
+  });
+
   it('owner-scopes request file usage updates while preserving trusted tool files', async () => {
     const { primeResources } = jest.requireMock('../resources') as {
       primeResources: jest.Mock;

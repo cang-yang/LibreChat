@@ -1,3 +1,9 @@
+import { isCodexImageRoute } from './oai';
+
+export function imageReferenceLabel(id: string): string {
+  return `ref_${id.slice(-12)}`;
+}
+
 /**
  * Builds tool context string for image generation tools based on available image files.
  * @param params - The parameters for building image context
@@ -17,6 +23,12 @@ export function buildImageToolContext({
 }): string {
   if (!imageFiles || imageFiles.length === 0) {
     return '';
+  }
+  if (toolName === 'image_edit_oai' && isCodexImageRoute()) {
+    const refs = imageFiles.map(({ file_id }, index) =>
+      `${index + 1}. ${imageReferenceLabel(file_id)} (file ID: ${file_id})`,
+    );
+    return `Available reference images for image_edit_oai, current resources first, then earlier turns from newest to oldest:\n${refs.join('\n')}\nUse these exact labels or IDs in image_ids. Use the edit tool when referring to an existing image. If the intended image is ambiguous, ask which one, not for another upload.`;
   }
 
   let toolContext = '';

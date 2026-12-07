@@ -8,6 +8,8 @@ const { ContentTypes, EImageOutputType, FileContext } = require('librechat-data-
 const {
   formatToolError,
   oaiToolkit,
+  isCodexImageRoute,
+  imageReferenceLabel,
   extractBaseURL,
   getProxyDispatcher,
   applyAxiosProxyConfig,
@@ -15,6 +17,9 @@ const {
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
 const { getFiles } = require('~/models');
 const { saveBase64Image } = require('~/server/services/Files/process');
+
+// Tool instances can be reconstructed between calls. Never share outputs or retry state across requests/agents.
+const imageTurns = new WeakMap();
 
 const imageFailureMessages = {
   unsupported_background: 'The configured image provider cannot generate transparent backgrounds. Do not substitute an opaque image without asking.',
@@ -149,14 +154,33 @@ function createOpenAIImageTools(fields = {}) {
   }
 
   const imageFiles = fields.imageFiles ?? [];
-  const isCodex = baseURL === process.env.LC_CODEX_IMAGE_BASE_URL;
+  const isCodex = !override && isCodexImageRoute();
   const generationDefinition = oaiToolkit.image_gen_oai;
+  let turn;
+  if (isCodex && req) {
+    const actors = imageTurns.get(req) ?? new Map();
+    imageTurns.set(req, actors);
+    const actor = fields.agentId ?? '';
+    turn = actors.get(actor) ?? { outputs: new Map(), uncertain: false, invalidRefs: 0 };
+    actors.set(actor, turn);
+  }
+  const stopAfterUncertain = () => [
+    'Error processing tool: A previous image request in this turn may have reached the provider. Do not submit another; tell the user and wait for confirmation in a new message.', {},
+  ];
+  function upstreamFailure(operation, error, signal) {
+    const status = error?.status ?? error?.response?.status;
+    if (turn && (!Number.isInteger(status) || status >= 500 || status === 408 || signal?.aborted)) {
+      turn.uncertain = true;
+    }
+    return providerFailure(operation, error, signal, req);
+  }
 
   async function attachCodexImage(operation, base64Image, mimeType, signal) {
     if (signal?.aborted) {
       return reportImageFailure(operation, 'cancelled', null, req);
     }
     if (typeof base64Image !== 'string' || !base64Image.trim()) {
+      if (turn) turn.uncertain = true;
       return reportImageFailure(operation, 'invalid_image', null, req);
     }
     const fileId = v4();
@@ -174,11 +198,13 @@ function createOpenAIImageTools(fields = {}) {
         throw new Error('Missing saved image record');
       }
     } catch (error) {
+      if (turn) turn.uncertain = true;
       return reportImageFailure(operation, 'attachment_save_failed', error, req);
     }
     if (signal?.aborted) {
       return reportImageFailure(operation, 'cancelled', null, req);
     }
+    turn?.outputs.set(file.file_id, file);
     return [[{
       type: ContentTypes.TEXT,
       text: 'The image is attached. Respond briefly in the user language without adding links or calling the tool again.' +
@@ -204,6 +230,7 @@ function createOpenAIImageTools(fields = {}) {
       if (!prompt) {
         throw new Error('Missing required field: prompt');
       }
+      if (turn?.uncertain) return stopAfterUncertain();
       if (isCodex && background === 'transparent') {
         return reportImageFailure('generate', 'unsupported_background', null, req);
       }
@@ -246,7 +273,7 @@ function createOpenAIImageTools(fields = {}) {
         }
 
         // Codex Proxy's account-mode image endpoint accepts one image per request.
-        const viaCodex = baseURL === process.env.LC_CODEX_IMAGE_BASE_URL;
+        const viaCodex = isCodex;
         resp = await openai.images.generate(
           viaCodex ? {
             model: imageModel,
@@ -277,7 +304,7 @@ function createOpenAIImageTools(fields = {}) {
         );
       } catch (error) {
         if (isCodex) {
-          return providerFailure('generate', error, runnableConfig?.signal, req);
+          return upstreamFailure('generate', error, runnableConfig?.signal);
         }
         return returnValue(formatToolError(error, 'OpenAI image generation'));
       } finally {
@@ -326,27 +353,7 @@ function createOpenAIImageTools(fields = {}) {
       ];
       return [response, { content, file_ids }];
     },
-    {
-      ...generationDefinition,
-      ...(isCodex ? {
-        description: `${generationDefinition.description}
-Use image_edit_oai with the actual image IDs when the user refers to an uploaded or generated image as a reference.
-If an edit is requested but the image ID is unavailable, ask the user to attach the reference again.
-This image connection supports auto or opaque backgrounds only. If transparency is explicitly required,
-explain the limitation and ask before substituting an opaque image. Never retry an ambiguous failure.`,
-        schema: {
-          ...generationDefinition.schema,
-          properties: {
-            ...generationDefinition.schema.properties,
-            background: {
-              ...generationDefinition.schema.properties.background,
-              enum: ['auto', 'opaque'],
-              description: 'Use auto (default) or opaque. Transparent backgrounds are not supported by this connection.',
-            },
-          },
-        },
-      } : {}),
-    },
+    generationDefinition,
   );
 
   /**
@@ -357,6 +364,7 @@ explain the limitation and ask before substituting an opaque image. Never retry 
       if (!prompt) {
         throw new Error('Missing required field: prompt');
       }
+      if (turn?.uncertain) return stopAfterUncertain();
 
       const clientConfig = { ...closureConfig };
       const proxyDispatcher = getProxyDispatcher();
@@ -381,7 +389,15 @@ explain the limitation and ask before substituting an opaque image. Never retry 
       /** @type {Record<FileSources, undefined | NodeStreamDownloader<File>>} */
       const streamMethods = {};
 
-      const requestFilesMap = Object.fromEntries(imageFiles.map((f) => [f.file_id, { ...f }]));
+      const requestFilesMap = new Map(imageFiles.map((f) => [f.file_id, f]));
+      for (const [id, file] of turn?.outputs ?? []) requestFilesMap.set(id, file);
+      const labels = new Map();
+      if (isCodex) {
+        for (const file of requestFilesMap.values()) {
+          const label = imageReferenceLabel(file.file_id);
+          labels.set(label, labels.has(label) ? null : file);
+        }
+      }
 
       const orderedFiles = new Array(image_ids.length);
       const idsToFetch = [];
@@ -389,7 +405,7 @@ explain the limitation and ask before substituting an opaque image. Never retry 
 
       for (let i = 0; i < image_ids.length; i++) {
         const id = image_ids[i];
-        const file = requestFilesMap[id];
+        const file = requestFilesMap.get(id) ?? labels.get(id);
 
         if (file) {
           orderedFiles[i] = file;
@@ -399,7 +415,15 @@ explain the limitation and ask before substituting an opaque image. Never retry 
         }
       }
 
-      if (idsToFetch.length) {
+      if (isCodex && idsToFetch.length && requestFilesMap.size > 0) {
+        if (turn) turn.invalidRefs++;
+        const choices = [...requestFilesMap.keys()].join(', ');
+        return [`Error processing tool: No edit was sent. Unknown image reference. Available file IDs: ${choices}. ${
+          turn?.invalidRefs > 1 ? 'Stop and ask which listed image is intended; do not retry.' :
+          'Correct the selection once using the listed IDs, or ask which listed image is intended. No reupload is needed.'
+        }`, {}];
+      }
+      if (!isCodex && idsToFetch.length) {
         const fetchedFiles = await getFiles(
           {
             user: req.user.id,
@@ -412,7 +436,7 @@ explain the limitation and ask before substituting an opaque image. Never retry 
         );
 
         for (const file of fetchedFiles) {
-          requestFilesMap[file.file_id] = file;
+          requestFilesMap.set(file.file_id, file);
           orderedFiles[indexOfMissing[file.file_id]] = file;
         }
       }
@@ -539,7 +563,7 @@ explain the limitation and ask before substituting an opaque image. Never retry 
         return [textResponse, { content, file_ids }];
       } catch (error) {
         if (isCodex) {
-          return providerFailure('edit', error, runnableConfig?.signal, req);
+          return upstreamFailure('edit', error, runnableConfig?.signal);
         }
         return returnValue(formatToolError(error, 'OpenAI image editing'));
       } finally {

@@ -35,6 +35,21 @@ describe('toolValidationFeedback', () => {
     ).toBeUndefined();
   });
 
+  it('explains unsupported image backgrounds before execution without echoing the prompt', async () => {
+    const execute = jest.fn();
+    const image = tool(execute, {
+      name: 'image_gen_oai', description: 'Generate',
+      schema: { type: 'object', properties: { background: { type: 'string', enum: ['auto', 'opaque'] } } },
+    });
+    const input = { background: 'transparent', prompt: 'private-design' };
+    const error = await image.invoke(input).catch((failure: Error) => failure);
+    const feedback = toolValidationFeedback(error, image.name, image.schema, input);
+    expect(feedback).toContain('No image request was sent');
+    expect(feedback).toContain('only auto and opaque');
+    expect(feedback).not.toContain('private-design');
+    expect(execute).not.toHaveBeenCalled();
+  });
+
   it('reports primitive type mismatches using schema metadata only', async () => {
     const execute = jest.fn(async () => 'executed');
     const bash = tool(execute, {

@@ -1,4 +1,12 @@
 import type { ExtendedJsonSchema } from '../registry/schema';
+import { extractBaseURL } from '../../utils/url';
+
+export function isCodexImageRoute(): boolean {
+  const route = process.env.LC_CODEX_IMAGE_BASE_URL;
+  return !!route && route === extractBaseURL(process.env.IMAGE_GEN_OAI_BASEURL ?? '');
+}
+
+const codexImageRoute = isCodexImageRoute();
 
 /** Default descriptions for image generation tool  */
 const DEFAULT_IMAGE_GEN_DESCRIPTION =
@@ -13,7 +21,10 @@ When NOT to use \`image_gen_oai\`:
 Generated image IDs will be returned in the response, so you can refer to them in future requests made to \`image_edit_oai\`.` as const;
 
 const getImageGenDescription = () => {
-  return process.env.IMAGE_GEN_OAI_DESCRIPTION || DEFAULT_IMAGE_GEN_DESCRIPTION;
+  const description = process.env.IMAGE_GEN_OAI_DESCRIPTION || DEFAULT_IMAGE_GEN_DESCRIPTION;
+  return codexImageRoute
+    ? `${description}\nUse image_edit_oai for requests based on a reference. Do not invent file IDs. Omit background unless requested. This connection cannot deliver transparency; ask before substituting an opaque image.`
+    : description;
 };
 
 /** Default prompt descriptions  */
@@ -99,8 +110,10 @@ const imageGenOaiJsonSchema: ExtendedJsonSchema = {
     },
     background: {
       type: 'string',
-      enum: ['transparent', 'opaque', 'auto'],
-      description:
+      enum: codexImageRoute ? ['auto', 'opaque'] : ['transparent', 'opaque', 'auto'],
+      description: codexImageRoute
+        ? 'Optional; omit for auto. Only auto and opaque are supported. Transparent output is unavailable.'
+        :
         'Sets transparency for the background. Must be one of transparent, opaque or auto (default). When transparent, the output format should be png or webp.',
     },
     quality: imageQualitySchema,

@@ -156,6 +156,7 @@ import { generateArtifactsPrompt } from '~/prompts';
 import { getAgentInferencePolicy } from './input';
 import { getProviderConfig } from '~/endpoints';
 import { primeResources } from './resources';
+import { isCodexImageRoute } from '../tools/toolkits/oai';
 import { pinAgentModel } from './pin';
 
 /**
@@ -1147,7 +1148,7 @@ export interface InitializeAgentDbMethods extends EndpointDbMethods {
   ) => Promise<unknown[]>;
   /** Get messages for a conversation (supports select for field projection) */
   getMessages?: (
-    filter: { conversationId: string },
+    filter: { conversationId: string; user?: string },
     select?: string,
   ) => Promise<Array<{
     messageId: string;
@@ -1731,11 +1732,15 @@ export async function initializeAgent(
     fileSearch: wantsSearchFiles,
   };
   const wantsProvisioning = wantsCodeFiles || wantsSearchFiles;
+  const wantsImageRefs =
+    !!requestFileOwnerScope && isCodexImageRoute() && effectiveToolNames.includes('image_gen_oai');
+  let branchReferenceIds: string[] = [];
+  let branchImages: IMongoFile[] = [];
 
   if (
     authorizedRunFiles === undefined &&
     conversationId != null &&
-    (resendFiles || wantsProvisioning)
+    (resendFiles || wantsProvisioning || wantsImageRefs)
   ) {
     const getThreadMessages = db.getMessages;
     /** Falsy anchors cannot match a parent chain, so they get no walk. */
@@ -1747,7 +1752,8 @@ export async function initializeAgent(
     const isRootTurn = parentMessageId === Constants.NO_PARENT;
     /* Either provisioning resource needs the anchor: deferred attachments for
      * file_search are found by thread file ids just as code files are. */
-    const needsThreadWalk = wantsProvisioning && threadAnchor != null && getThreadMessages != null;
+    const needsThreadWalk =
+      (wantsProvisioning || wantsImageRefs) && threadAnchor != null && getThreadMessages != null;
 
     /**
      * The conversation's file refs and the thread walk share no inputs, so they resolve
@@ -1760,12 +1766,15 @@ export async function initializeAgent(
      * every code-output ref.
      */
     const [convoFileIds, threadMessages] = await Promise.all([
-      isRootTurn
+      isRootTurn || (!resendFiles && !wantsProvisioning)
         ? []
         : (readResolvedConversationFiles(runtime, conversationId) ??
           db.getConvoFiles(conversationId)),
       needsThreadWalk && getThreadMessages
-        ? getThreadMessages({ conversationId }, 'messageId parentMessageId files attachments')
+        ? getThreadMessages(
+            wantsImageRefs ? { conversationId, user: requestFileOwnerId } : { conversationId },
+            'messageId parentMessageId files attachments',
+          )
         : null,
     ]);
     const fileIds = convoFileIds ?? [];
@@ -1780,6 +1789,9 @@ export async function initializeAgent(
       threadMessages && threadMessages.length > 0
         ? getThreadData(threadMessages, threadAnchor).fileIds
         : undefined;
+    if (wantsImageRefs && threadFileIds) {
+      branchReferenceIds = threadFileIds;
+    }
 
     /* Linear continuation APIs supply no anchor: the Responses API always continues via
      * `previous_response_id`, and chat completions may send `conversation_id` alone. There
@@ -1884,11 +1896,22 @@ export async function initializeAgent(
   const snapshotFileIds = [...requestFileIds, ...toolFileIds, ...deferredProvisionFileIds];
   let requestUsageFiles: IMongoFile[] = [];
   let toolUsageFiles: IMongoFile[] = [];
-  if (authorizedRunFiles === undefined && requestFileOwnerScope && snapshotFileIds.length > 0) {
+  if (
+    authorizedRunFiles === undefined &&
+    requestFileOwnerScope &&
+    (snapshotFileIds.length > 0 || branchReferenceIds.length > 0)
+  ) {
     const hydratedFiles =
       ((await db.getFiles(
         {
-          file_id: { $in: snapshotFileIds },
+          ...(branchReferenceIds.length
+            ? {
+                $or: [
+                  { file_id: { $in: snapshotFileIds } },
+                  { file_id: { $in: branchReferenceIds }, type: /^image\//, tenantId: requestFileOwnerScope.tenantId ?? null },
+                ],
+              }
+            : { file_id: { $in: snapshotFileIds } }),
           user: requestFileOwnerScope.userId,
           ...(requestFileOwnerScope.tenantId != null && {
             tenantId: requestFileOwnerScope.tenantId,
@@ -1898,10 +1921,11 @@ export async function initializeAgent(
         {},
       )) as IMongoFile[] | null) ?? [];
     const hydratedFilesById = new Map(
-      hydratedFiles
-        .filter((file) => snapshotFileIds.includes(file.file_id))
-        .map((file) => [file.file_id, file]),
+      hydratedFiles.map((file) => [file.file_id, file]),
     );
+    branchImages = branchReferenceIds
+      .map((id) => hydratedFilesById.get(id))
+      .filter((file): file is IMongoFile => !!file?.type?.startsWith('image/') && !!file.width && !!file.height);
     requestUsageFiles = requestFileIds
       .map((fileId) => hydratedFilesById.get(fileId))
       .filter((file): file is IMongoFile => file != null);
@@ -2111,7 +2135,7 @@ export async function initializeAgent(
     attachments: primedAttachments,
     requestAttachments: primedRequestAttachments,
     agentContextAttachments: primedAgentContextAttachments,
-    tool_resources,
+    tool_resources: primedToolResources,
     provisionState: primedProvisionState,
     warnings: provisionWarnings,
   } = await primeResources({
@@ -2174,6 +2198,31 @@ export async function initializeAgent(
       return admittedPersistentFiles;
     },
   });
+  // Publish handles, not historical image bytes. Preserve the same endpoint and content policy.
+  let tool_resources = primedToolResources;
+  if (branchImages.length) {
+    const existing = tool_resources?.image_edit?.files ?? [];
+    const seen = new Set(existing.map((file) => file.file_id));
+    const history = filterFilesByEndpointRuntimeConfig(appConfig, {
+      files: branchImages.filter((file) => !seen.has(file.file_id)),
+      endpoint: agent.endpoint ?? '',
+      endpointType: endpointFileType,
+      consumedBytes: sumUniqueBytes(existing),
+    }).filter((file) => {
+      try {
+        assertModelBoundContent({ filters: appConfig?.filters, files: [file] });
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    if (history.length) {
+      tool_resources = {
+        ...tool_resources,
+        image_edit: { ...tool_resources?.image_edit, files: [...existing, ...(history as unknown as TFile[])] },
+      };
+    }
+  }
   if (projectRuntimeFiles.length > 0) {
     /* Project repairs join after priming, but spend the same allowance as the files
      * already admitted above. Reuse their snapshots without charging overlaps twice. */

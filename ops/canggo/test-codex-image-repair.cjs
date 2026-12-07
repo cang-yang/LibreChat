@@ -56,10 +56,12 @@ function fixture(opts = {}) {
     },
     '@librechat/api': {
       oaiToolkit: {
-        image_gen_oai: { description: 'Generate', schema: { properties: { background: {} } } },
+        image_gen_oai: { description: 'Generate', schema: { properties: { background: { enum: ['auto', 'opaque'] } } } },
         image_edit_oai: { description: 'Edit', schema: {} },
       },
       extractBaseURL: (url) => url,
+      isCodexImageRoute: () => true,
+      imageReferenceLabel: (id) => `ref_${id.slice(-12)}`,
       getProxyDispatcher: () => null,
       applyAxiosProxyConfig: () => {},
     },
@@ -155,6 +157,26 @@ test('missing or unreadable reference never downgrades to text-only generation',
     assert.match(message, /^Error processing tool:/);
     assert.equal(calls.edit.length + calls.generate.length, 0);
   }
+});
+
+test('invented references are not resolved account-wide; a listed label can correct the call', async () => {
+  const { calls, edit } = fixture();
+  const [error] = await edit.invoke({ prompt: 'edit', image_ids: ['not-in-this-branch'] });
+  assert.match(error, /No edit was sent.*reference.*No reupload/);
+  assert.equal(calls.edit.length, 0);
+  await edit.invoke({ prompt: 'edit', image_ids: ['ref_reference'] });
+  assert.equal(calls.edit.length, 1);
+  assert.equal(calls.source[0], '/ref.png');
+});
+
+test('a failed provider response blocks additional edit or generate submissions in this turn', async () => {
+  const { calls, gen, edit } = fixture({ error: { status: 502 } });
+  await gen.invoke({ prompt: 'draw' });
+  await gen.invoke({ prompt: 'draw again' });
+  const [message] = await edit.invoke({ prompt: 'edit', image_ids: ['reference'] });
+  assert.match(message, /may have reached the provider/);
+  assert.equal(calls.generate.length, 1);
+  assert.equal(calls.edit.length, 0);
 });
 
 test('closed image request has a distinct cancellation reason', async () => {
