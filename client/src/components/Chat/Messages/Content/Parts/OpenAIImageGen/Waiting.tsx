@@ -40,9 +40,21 @@ export default function Waiting({ width, height, progress }: {
       return dot;
     };
     // No timer or game bundle is needed unless the user actually opens the game.
-    void import('snake-game-engine').then(({ Snake: Engine }) => {
+    void import('snake-game-engine').then(({ Snake: Engine, Grid }) => {
       if (disposed) return;
-      const instance = new Engine<SVGCircleElement>(
+      class WaitingSnake extends Engine<SVGCircleElement> {
+        startCentered() {
+          // The engine starts with one dot. Give this small waiting surface a readable silhouette.
+          layer.replaceChildren();
+          this.grid = new Grid<SVGCircleElement>(columns, rows);
+          const x = Math.floor(columns / 2), y = Math.floor(rows / 2);
+          this.snake = Array.from({ length: 4 }, (_, i) => ({ x: x - i, y }));
+          for (const p of this.snake) this.grid.set(p, draw(p, false));
+          this.lastFoodRendered = this.spawnFood();
+          this.start();
+        }
+      }
+      const instance = new WaitingSnake(
         { width: columns, height: rows, tickRate: 7, continuousSpace: true,
           scoreConfig: { foodMultiplier: 1, movementMultiplier: 0, useSnakeLength: false, onScoreUpdate: setScore } },
         { snakeRenderer: (p) => draw(p, false), foodRenderer: (p) => draw(p, true),
@@ -50,7 +62,7 @@ export default function Waiting({ width, height, progress }: {
         () => { instance.stop(); setMode('end'); },
       );
       game.current = instance;
-      instance.start();
+      instance.startCentered();
     }).catch(() => { if (!disposed) setMode('idle'); });
     const onVisibility = () => { if (document.hidden) setMode('idle'); };
     document.addEventListener('visibilitychange', onVisibility);
