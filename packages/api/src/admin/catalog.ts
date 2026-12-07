@@ -91,11 +91,7 @@ export interface AdminConfigCatalogDeps {
   /** The built-in endpoints' models for a request's config (`loadDefaultModels`). */
   loadDefaultModels: (req: CatalogScopeRequest) => Promise<TModelsConfig>;
   /** The configured and custom endpoints' models for a request's config (`loadConfigModels`). */
-  loadConfigModels: (
-    req: CatalogScopeRequest,
-    requestedEndpoint?: string,
-    options?: { refresh?: boolean },
-  ) => Promise<TModelsConfig>;
+  loadConfigModels: (req: CatalogScopeRequest) => Promise<TModelsConfig>;
   /** The tool definitions the server loaded (the tool cache). */
   getCachedTools?: () => Promise<Record<string, unknown> | null | undefined>;
   /** The tool manifest and its toolkits (`api/app/clients/tools`). */
@@ -403,19 +399,10 @@ export function createAdminConfigCatalogHandlers(deps: AdminConfigCatalogDeps): 
 
   async function loadModels(
     request: CatalogScopeRequest,
-    refreshEndpoint?: string,
   ): Promise<Record<string, AdminCatalogModels>> {
     const [defaults, configured] = await Promise.all([
-      refreshEndpoint === undefined
-        ? loadDefaultModels({ ...request, config: withoutModelLists(request.config) })
-        : undefined,
-      refreshEndpoint === undefined
-        ? loadConfigModels({ ...request, config: withoutFetchFallbacks(request.config) })
-        : loadConfigModels(
-            { ...request, config: withoutFetchFallbacks(request.config) },
-            refreshEndpoint,
-            { refresh: true },
-          ),
+      loadDefaultModels({ ...request, config: withoutModelLists(request.config) }),
+      loadConfigModels({ ...request, config: withoutFetchFallbacks(request.config) }),
     ]);
     const custom = resolveCustomEndpoints(request.config);
     const models: Record<string, AdminCatalogModels> = {};
@@ -458,17 +445,13 @@ export function createAdminConfigCatalogHandlers(deps: AdminConfigCatalogDeps): 
   function getModels(
     request: CatalogScopeRequest,
     scope: string,
-    refreshEndpoint?: string,
   ): Promise<Record<string, AdminCatalogModels>> {
-    // Coalesce repeated explicit refreshes without waiting for the ordinary cache's TTL.
-    const ttlMs = refreshEndpoint === undefined ? getCatalogModelsTtlMs(request.config) : 5000;
+    const ttlMs = getCatalogModelsTtlMs(request.config);
     if (ttlMs === 0) {
       return loadModels(request);
     }
     const key = createHash('sha256')
-      .update(
-        JSON.stringify([scope, request.user, request.config.endpoints ?? null, refreshEndpoint]),
-      )
+      .update(JSON.stringify([scope, request.user, request.config.endpoints ?? null]))
       .digest('hex');
     const now = Date.now();
     const cached = modelsCache.get(key);
@@ -482,7 +465,7 @@ export function createAdminConfigCatalogHandlers(deps: AdminConfigCatalogDeps): 
         modelsCache.delete(oldest);
       }
     }
-    const models = loadModels(request, refreshEndpoint);
+    const models = loadModels(request);
     modelsCache.set(key, { expires: now + ttlMs, models });
     models.catch(() => {
       if (modelsCache.get(key)?.models === models) {
@@ -579,18 +562,6 @@ export function createAdminConfigCatalogHandlers(deps: AdminConfigCatalogDeps): 
         },
       };
       const readsEndpoints = canReadSection(readable, 'endpoints');
-      if (query.refreshEndpoint !== undefined) {
-        if (!readsEndpoints) return forbiddenResponse(res);
-        const name = query.refreshEndpoint;
-        if (
-          typeof name !== 'string' ||
-          !resolveServedCustomEndpoints(config.endpoints?.custom ?? []).has(name)
-        ) {
-          return res.status(400).json({ error: 'Invalid custom endpoint' });
-        }
-        const models = await getModels(request, `${principalType}:${principalId}`, name);
-        return res.status(200).json({ principalType, principalId, models });
-      }
       const readsTools =
         canReadSection(readable, 'filteredTools') || canReadSection(readable, 'includedTools');
       const [served, models, tools] = await Promise.all([

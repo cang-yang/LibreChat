@@ -171,8 +171,7 @@ async function createDeps(extra: Partial<AdminConfigCatalogDeps> = {}) {
     getAppConfig,
     getEndpointsConfig: (req) => getEndpointsConfig(req as ServerRequest),
     loadDefaultModels,
-    loadConfigModels: (req, endpoint, options) =>
-      loadConfigModels(req as ServerRequest, endpoint, options),
+    loadConfigModels: (req) => loadConfigModels(req as ServerRequest),
     getCachedTools: async () => ({ calculator: {}, image_gen_oai: {} }),
     toolManifest: [
       { name: 'Calculator', pluginKey: 'calculator', description: 'Math' },
@@ -348,27 +347,6 @@ describe('GET /catalog', () => {
     await read();
     clock.mockRestore();
     expect(fetchModels).toHaveBeenCalledTimes(3);
-  });
-
-  it('refreshes only the requested custom endpoint and coalesces repeat clicks', async () => {
-    const { handlers, fetchModels, loadDefaultModels } = await catalog({});
-    fetchModels.mockResolvedValueOnce(['added-model']);
-    const refresh = () => {
-      const res = mockRes();
-      return handlers
-        .getConfigCatalog(mockReq({ query: { refreshEndpoint: 'Gateway' } }), res)
-        .then(() => res.body as AdminConfigCatalogResponse);
-    };
-    const first = await refresh();
-    expect(first.models).toEqual({
-      Gateway: { configured: ['gpt-4o'], defaults: ['added-model'], served: ['added-model'] },
-    });
-    expect(await refresh()).toEqual(first);
-    expect(fetchModels).toHaveBeenCalledTimes(2);
-    expect(fetchModels).toHaveBeenLastCalledWith(
-      expect.objectContaining({ name: 'Gateway', refreshCache: true }),
-    );
-    expect(loadDefaultModels).toHaveBeenCalledTimes(1);
   });
 
   describe('with a model-list lifetime in librechat.yaml', () => {

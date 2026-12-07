@@ -92,7 +92,6 @@ export function createLoadConfigModels(deps: LoadConfigModelsDeps) {
   return async function loadConfigModels(
     req: ServerRequest,
     requestedEndpoint?: string,
-    options?: { refresh?: boolean },
   ): Promise<TModelsConfig> {
     const appConfig = req.config ?? (await getAppConfig(getAppConfigOptionsFromUser(req.user)));
     if (!appConfig) {
@@ -243,7 +242,6 @@ export function createLoadConfigModels(deps: LoadConfigModelsDeps) {
             headers: endpointHeaders,
             direct: endpoint.directEndpoint,
             userIdQuery: models.userIdQuery,
-            ...(options?.refresh === true && { refreshCache: true }),
             tokenKey,
           });
         }

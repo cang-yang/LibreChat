@@ -355,7 +355,6 @@ describe('GET /api/admin/config/meta', () => {
       'expectedRevision',
       'issueParams',
       'keyedTombstones',
-      'modelMenu',
       'preAuthBaseOverrides',
       'principalCheck',
       'priorityRoute',
@@ -438,7 +437,6 @@ describe('GET /api/admin/config/meta', () => {
       renameHints: true,
       azureGroupMergeKey: true,
       customParamsExpansion: true,
-      modelMenu: true,
       specInterfaceRederive: true,
       endpointRederive: true,
     });
@@ -2437,28 +2435,6 @@ const FEATURE_PROBES: Record<AdminConfigFeatureFlag, () => Promise<boolean>> = {
       secret.body?.code === 'SECRET_PATH' &&
       restored.statusCode === 200 &&
       (await store.read(principal))?.tombstones.length === 0
-    );
-  },
-  async modelMenu() {
-    const modelMenu = [
-      { model: 'hidden-model', hidden: true },
-      { model: 'm', label: 'Alias' },
-    ];
-    const fields = { name: 'gateway', baseURL: 'https://gateway.example.com/v1' };
-    const models = { default: ['m'], fetch: true };
-    const base = {
-      config: {},
-      endpoints: { custom: [{ ...fields, models }] },
-    } as unknown as AppConfig;
-    const override = { endpoints: { custom: [{ name: fields.name, modelMenu }] } };
-    const result = await patch([
-      { fieldPath: 'endpoints.custom', value: override.endpoints.custom },
-    ]);
-    const [endpoint] = mergeConfigOverrides(base, [storedConfig(override)]).endpoints?.custom ?? [];
-    return (
-      result.statusCode === 200 &&
-      JSON.stringify(endpoint?.modelMenu) === JSON.stringify(modelMenu) &&
-      JSON.stringify(endpoint?.models) === JSON.stringify(models)
     );
   },
   async renameHints() {

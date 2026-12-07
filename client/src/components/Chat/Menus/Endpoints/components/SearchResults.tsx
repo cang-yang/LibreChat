@@ -61,7 +61,7 @@ function prepareSearchResults(
     const filteredModels = endpointMatches
       ? models
       : models.filter((model) => {
-          let modelName = endpoint.modelLabels?.get(model.name) ?? model.name;
+          let modelName = model.name;
           if (
             isAgentsEndpoint(endpoint.value) &&
             endpoint.agentNames &&
@@ -75,10 +75,7 @@ function prepareSearchResults(
           ) {
             modelName = endpoint.assistantNames[model.name];
           }
-          return (
-            modelName.toLowerCase().includes(lowerQuery) ||
-            model.name.toLowerCase().includes(lowerQuery)
-          );
+          return modelName.toLowerCase().includes(lowerQuery);
         });
 
     if (!filteredModels.length && !showMarketplace) {

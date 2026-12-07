@@ -13,8 +13,6 @@ export interface Endpoint {
   agentNames?: Record<string, string>;
   assistantNames?: Record<string, string>;
   modelIcons?: Record<string, string | undefined>;
-  modelLabels?: ReadonlyMap<string, string>;
-  modelMenuEmpty?: boolean;
   showMarketplace?: boolean;
   searchAliases?: string[];
 }
