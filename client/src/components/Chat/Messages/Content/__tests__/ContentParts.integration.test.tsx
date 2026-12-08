@@ -354,6 +354,44 @@ const renderContentParts = (props: React.ComponentProps<typeof ContentParts>) =>
     </RecoilRoot>,
   );
 
+describe('search progress', () => {
+  it('shows public milestones between calls and closes even an open transcript on the first answer token', () => {
+    const search = (id: string): TMessageContentParts =>
+      ({
+        type: ContentTypes.TOOL_CALL,
+        tool_call: { id, name: Tools.web_search, args: '{}' },
+      }) as TMessageContentParts;
+    const note: TMessageContentParts = {
+      type: ContentTypes.TEXT,
+      phase: 'commentary',
+      text: 'One source gives the renewal price. I will compare the terms.',
+    };
+    const parts = [search('site-1'), note, search('site-2')];
+    const frame = (content: TMessageContentParts[]) => (
+      <RecoilRoot>
+        <ContentParts
+          messageId="research"
+          content={content}
+          isCreatedByUser={false}
+          isLast
+          isSubmitting
+          isLatestMessage
+          showThinking
+          foldLiveActivity={false}
+        />
+      </RecoilRoot>
+    );
+    const { rerender } = render(frame(parts));
+    expect(screen.getByText(/One source gives/)).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: 'com_ui_web_searching' }));
+    expect(screen.getByTestId('activity-phase-panel')).toHaveAttribute('aria-hidden', 'false');
+    rerender(frame([...parts, makeTextPart('Answer starts here')]));
+    expect(screen.getByText('Answer starts here')).toBeVisible();
+    expect(screen.queryByText(/One source gives/)).not.toBeInTheDocument();
+    expect(screen.getByTestId('activity-phase-panel')).toHaveAttribute('aria-hidden', 'true');
+  });
+});
+
 describe('ContentParts integration: adjacent prose identity', () => {
   afterEach(() => {
     jest.useRealTimers();

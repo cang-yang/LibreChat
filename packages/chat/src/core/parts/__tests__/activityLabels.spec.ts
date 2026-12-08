@@ -904,6 +904,25 @@ describe('groupActivityPhases — live tail', () => {
     });
   });
 
+  it('keeps unphased trailing prose outside the research disclosure until a later search establishes it was commentary', () => {
+    const a = tool('a', 'web_search');
+    const b = tool('b', 'web_search');
+    const run = [a, b, text('New evidence')];
+    const group = (parts: TMessageContentParts[]) =>
+      groupActivityPhases(parts, undefined, true, 'streaming');
+    expect(group(run)).toMatchObject([
+      { research: true, contentIndices: [0, 1] },
+      { contentIndices: [2] },
+    ]);
+    expect(group([...run, tool('c', 'web_search'), think, text('Final')])).toMatchObject([
+      { research: true, contentIndices: [0, 1, 2, 3, 4] },
+      { contentIndices: [5] },
+    ]);
+    expect(
+      group([a, b, tool('approval', 'ask_user_question')])?.some((s) => 'research' in s),
+    ).not.toBe(true);
+  });
+
   it('leaves the same content untouched when the message is not live', () => {
     expect(groupActivityPhases([think, tool('t1')])).toBeUndefined();
   });

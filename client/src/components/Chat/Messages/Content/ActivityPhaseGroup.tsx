@@ -46,13 +46,13 @@ import { sandboxStartingByToolCallId } from '~/hooks/SSE/sandbox';
 import { useMCPIconMap, useMCPServerNames } from '~/hooks/MCP';
 import { MCPAppViews } from '~/components/MCPUIResource';
 import { MessageSurfaceContext } from '../ui/surface';
+import Hoisted from './Parts/OpenAIImageGen/Hoisted';
 import { HeaderActionSlotContext } from './slot';
 import { StackedToolIcons } from './ToolOutput';
 import { getSourceDomains } from './sources';
 import { mapAttachments } from '~/utils/map';
 import { AttachmentGroup } from './Parts';
 import SearchVerticals from './verticals';
-import Hoisted from './Parts/OpenAIImageGen/Hoisted';
 import { cn } from '~/utils';
 
 export { PhaseLabel } from '@librechat/chat/components';
@@ -345,6 +345,8 @@ export default function ActivityPhaseGroup({
   hasPendingApproval = false,
   liveParts,
   spanParts,
+  research,
+  publicUpdate,
   onExpansionChange,
 }: {
   labelPart: ActivityPhasePart;
@@ -366,11 +368,18 @@ export default function ActivityPhaseGroup({
   liveParts?: ReadonlyArray<TMessageContentParts | undefined>;
   /** The span's parts once settled, for the header's icon stack. */
   spanParts?: ReadonlyArray<TMessageContentParts | undefined>;
+  research?: 'live' | 'settled';
+  publicUpdate?: ReactNode;
   onExpansionChange?: (expanded: boolean) => void;
 }) {
   const messageSurface = useContext(MessageSurfaceContext);
   const isLive = liveParts != null;
-  const label = getActivityLabelText(labelPart);
+  const localize = useLocalize();
+  const label =
+    getActivityLabelText(labelPart) ||
+    (research
+      ? localize(research === 'live' ? 'com_ui_web_searching' : 'com_ui_web_search_details')
+      : '');
   /** Only a phase in which every call failed reads as failed in its header.
    *  A partial phase contains a mixture of outcomes; the count beside it and the failed
    *  rows inside say what went wrong without restyling the title. */
@@ -720,6 +729,7 @@ export default function ActivityPhaseGroup({
   return (
     <>
       {group}
+      {research === 'live' && !isExpanded && publicUpdate}
       {liveParts && <Hoisted parts={liveParts} attachments={attachments} />}
       {media}
       {cursor}

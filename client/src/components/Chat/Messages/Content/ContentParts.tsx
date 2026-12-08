@@ -590,12 +590,25 @@ const ContentPartsBody = memo(function ContentPartsBody({
   );
 
   const foldsLiveTail = foldLiveActivity && isLast && effectiveIsSubmitting;
+  const transcriptMode = isLast && effectiveIsSubmitting ? 'streaming' : 'history';
   const phaseSegments = useMemo(
     () =>
       nestedActivityPhase
         ? undefined
-        : groupActivityPhases(content, messageLaneGroups, foldsLiveTail),
-    [nestedActivityPhase, content, messageLaneGroups, foldsLiveTail],
+        : groupActivityPhases(
+            content,
+            messageLaneGroups,
+            foldsLiveTail,
+            isCreatedByUser ? undefined : transcriptMode,
+          ),
+    [
+      nestedActivityPhase,
+      content,
+      messageLaneGroups,
+      foldsLiveTail,
+      isCreatedByUser,
+      transcriptMode,
+    ],
   );
   /** Every file a phase's parts produced, in transcript order, deduplicated
    *  across parts that share a tool call. */
@@ -1196,6 +1209,17 @@ const ContentPartsBody = memo(function ContentPartsBody({
       const cardKey = stableCardKey(segment);
       const labelText = getActivityLabelText(segment.labelPart);
       const segmentIndices = segment.contentIndices.map(absoluteIndexAt);
+      const researchLive =
+        segment.research === true &&
+        effectiveIsSubmitting &&
+        isLast &&
+        phaseSegments.at(-1) === segment;
+      const noteIndex = researchLive
+        ? segment.content.findLastIndex(
+            (part) => part?.type === ContentTypes.TEXT && !isEmptyTextPart(part),
+          )
+        : -1;
+      const note = segment.content[noteIndex];
       /** While a run streams, the cursor sits INSIDE a synthesized span.
        *  A collapsed card would swallow it, so the card carries it below
        *  the header and the nested body stands down. */
@@ -1234,7 +1258,10 @@ const ContentPartsBody = memo(function ContentPartsBody({
       const awaitsReader = live
         ? keepsThinkingOpen || segment.content.some(blocksLiveFold)
         : hasPendingApproval;
-      if (synthesized && awaitsReader) {
+      if (
+        synthesized &&
+        (awaitsReader || (segment.research && segment.content.some(blocksLiveFold)))
+      ) {
         return renderSegment(
           segment.content,
           absoluteIndexAt(segment.startIndex),
@@ -1242,9 +1269,14 @@ const ContentPartsBody = memo(function ContentPartsBody({
           `phase-awaiting-${cardKey}`,
         );
       }
+      const researchState = researchLive ? 'live' : 'settled';
       return (
         <ActivityPhaseGroup
-          key={`activity-phase-${cardKey}`}
+          key={`activity-phase-${cardKey}${segment.research ? `-research-${researchState}` : ''}`}
+          research={segment.research ? researchState : undefined}
+          publicUpdate={
+            note == null ? undefined : renderPart(note, segmentIndices[noteIndex], false)
+          }
           labelPart={segment.labelPart}
           hasContent={segment.hasContent}
           attachments={phaseAttachments}

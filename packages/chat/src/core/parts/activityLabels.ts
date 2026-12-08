@@ -1,4 +1,4 @@
-import { Constants, ContentTypes } from 'librechat-data-provider';
+import { Constants, ContentTypes, Tools } from 'librechat-data-provider';
 import type { TMessage, TActivityLabelEvent, TMessageContentParts } from 'librechat-data-provider';
 import { findResponseMessageIndex } from '../steer';
 import { hasParallelLanes } from '../lanes';
@@ -34,6 +34,8 @@ export type ActivityPhaseSegment =
        *  from the first tool call and keeps the in-flight tail inside, and its
        *  header is resolved at render from the newest activity in `content`. */
       live?: boolean;
+      /** A search-only transcript, with public updates distinct from the answer. */
+      research?: boolean;
     };
 
 function isVisibleContentPart(part: TMessageContentParts | undefined): boolean {
@@ -493,6 +495,81 @@ function synthesizeActivityFolds(
   return folded ? segments : [segment];
 }
 
+/** Use one disclosure for sequential web research. A provider without phases can
+ * only be known to have sent an intermediate note once a subsequent search arrives.
+ * Its trailing prose must stay outside from the very first answer token. */
+function groupSearchTranscript(
+  content: Array<TMessageContentParts | undefined>,
+  indices: number[],
+  streaming: boolean,
+): ActivityPhaseSegment[] | undefined {
+  let lastSearch = -1;
+  let calls = 0;
+  let notes = false;
+  let firstFinal = Infinity;
+  let title = '';
+  for (const i of indices) {
+    const part = content[i];
+    if (!part || part.type === ContentTypes.THINK) continue;
+    if (part.type === ContentTypes.ACTIVITY_LABEL) {
+      if (isPhaseActivityLabel(part)) title = getActivityLabelText(part) || title;
+      continue;
+    }
+    if (part.type === ContentTypes.TEXT) {
+      if (part.phase === 'commentary' && textValue(part).trim()) notes = true;
+      if (part.phase === 'final_answer' && textValue(part).trim())
+        firstFinal = Math.min(firstFinal, i);
+      continue;
+    }
+    if (
+      part.type !== ContentTypes.TOOL_CALL ||
+      !part.tool_call ||
+      !('args' in part.tool_call) ||
+      part.tool_call.name !== Tools.web_search
+    )
+      return undefined;
+    lastSearch = i;
+    calls++;
+  }
+  if (lastSearch < 0 || firstFinal < lastSearch || (calls === 1 && !notes)) return undefined;
+  const work: FoldRun = { content: [], contentIndices: [] };
+  const answer: FoldRun = { content: [], contentIndices: [] };
+  let answering = false;
+  for (const i of indices) {
+    const part = content[i];
+    if (!part || isPhaseActivityLabel(getActivityLabelPart(part))) continue;
+    if (
+      i > lastSearch &&
+      part.type === ContentTypes.TEXT &&
+      part.phase !== 'commentary' &&
+      textValue(part).trim()
+    )
+      answering = true;
+    const target = answering ? answer : work;
+    target.content.push(part);
+    target.contentIndices.push(i);
+  }
+  // An interrupted search has no answer to make room for. Preserve its original
+  // transcript, including the last public update, instead of tucking it away.
+  if (!streaming && !answering) return undefined;
+  const header = buildLivePhaseLabel(work);
+  if (!header) return undefined;
+  const result: ActivityPhaseSegment[] = [
+    {
+      type: 'phase',
+      ...work,
+      startIndex: work.contentIndices[0],
+      hasContent: true,
+      labelIndex: header.labelIndex,
+      labelPart: { ...header.labelPart, activity_label: title },
+      synthesized: true,
+      research: true,
+    },
+  ];
+  if (answering) result.push({ type: 'content', ...answer, startIndex: answer.contentIndices[0] });
+  return result;
+}
+
 /**
  * Partitions completed phase markers into collapsed parent groups while
  * carrying absolute indexes alongside compact content slices. Pending markers
@@ -503,6 +580,7 @@ export function groupActivityPhases(
   laneGroups?: ReadonlySet<number>,
   /** True while this message is the one the run is streaming into. */
   live = false,
+  researchBriefs?: 'streaming' | 'history',
 ): ActivityPhaseSegment[] | undefined {
   if (!content) {
     return undefined;
@@ -519,6 +597,10 @@ export function groupActivityPhases(
    *  content is rewritten on every streamed delta — taking the answer rather
    *  than repeating the scan keeps a render to one pass. */
   const foldable = laneGroups != null ? laneGroups.size === 0 : !hasParallelLanes(content);
+  if (researchBriefs && foldable) {
+    const research = groupSearchTranscript(content, definedIndices, researchBriefs === 'streaming');
+    if (research) return research;
+  }
   const completed = definedIndices
     .map((index) => ({ part: getActivityLabelPart(content[index]), index }))
     .filter(
