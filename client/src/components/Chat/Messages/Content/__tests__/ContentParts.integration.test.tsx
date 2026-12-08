@@ -381,12 +381,31 @@ describe('search progress', () => {
         />
       </RecoilRoot>
     );
-    const { rerender } = render(frame(parts));
+    const { rerender } = render(frame(parts.slice(0, 2)));
     expect(screen.getByText(/One source gives/)).toBeVisible();
+    expect(screen.queryByTestId('research-continuation')).toBeNull();
+    const thought: TMessageContentParts = { type: ContentTypes.THINK, think: 'working' };
+    rerender(frame([...parts.slice(0, 2), thought]));
+    expect(screen.getByTestId('research-continuation')).toHaveTextContent('com_ui_thinking');
+    expect(screen.queryByText('working')).toBeNull();
+    rerender(frame(parts));
+    const row = screen.getByTestId('research-continuation');
+    expect(row).toBeVisible();
+    expect(row).toHaveTextContent('com_ui_web_searching');
+    expect(screen.getByText(/One source gives/).compareDocumentPosition(row)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(screen.queryByTestId('activity-phase-cursor')).toBeNull();
+    rerender(frame([...parts, { ...note, text: 'Checking the exception next.' }]));
+    expect(screen.getByText('Checking the exception next.')).toBeVisible();
+    expect(screen.queryByTestId('research-continuation')).toBeNull();
+    rerender(frame(parts));
     fireEvent.click(screen.getByRole('button', { name: 'com_ui_web_searching' }));
     expect(screen.getByTestId('activity-phase-panel')).toHaveAttribute('aria-hidden', 'false');
+    expect(screen.queryByTestId('research-continuation')).toBeNull();
     rerender(frame([...parts, makeTextPart('Answer starts here')]));
     expect(screen.getByText('Answer starts here')).toBeVisible();
+    expect(screen.queryByTestId('research-continuation')).toBeNull();
     expect(screen.queryByText(/One source gives/)).not.toBeInTheDocument();
     expect(screen.getByTestId('activity-phase-panel')).toHaveAttribute('aria-hidden', 'true');
   });

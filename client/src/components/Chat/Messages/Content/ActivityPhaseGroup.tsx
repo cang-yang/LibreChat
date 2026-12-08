@@ -347,6 +347,8 @@ export default function ActivityPhaseGroup({
   spanParts,
   research,
   publicUpdate,
+  continuation,
+  continuationAttachments,
   onExpansionChange,
 }: {
   labelPart: ActivityPhasePart;
@@ -370,6 +372,8 @@ export default function ActivityPhaseGroup({
   spanParts?: ReadonlyArray<TMessageContentParts | undefined>;
   research?: 'live' | 'settled';
   publicUpdate?: ReactNode;
+  continuation?: TMessageContentParts[];
+  continuationAttachments?: TAttachment[];
   onExpansionChange?: (expanded: boolean) => void;
 }) {
   const messageSurface = useContext(MessageSurfaceContext);
@@ -565,13 +569,15 @@ export default function ActivityPhaseGroup({
    *  right for the streaming-markdown cursor, wrong here — so `after:!static`
    *  puts that one pseudo-element back in flow for the slot to center; the
    *  `!` is what outranks the dot rule's three-class selector. */
-  const cursor = showCursor ? (
-    <div className={TOOL_ROW_CLASSES} data-testid="activity-phase-cursor">
-      <span className={cn(ROW_GLYPH_SLOT, 'submitting')} aria-hidden="true">
-        <span className="result-thinking block after:!static" />
-      </span>
-    </div>
-  ) : null;
+  const hasContinuation = research === 'live' && !!continuation?.length;
+  const cursor =
+    showCursor && !hasContinuation ? (
+      <div className={TOOL_ROW_CLASSES} data-testid="activity-phase-cursor">
+        <span className={cn(ROW_GLYPH_SLOT, 'submitting')} aria-hidden="true">
+          <span className="result-thinking block after:!static" />
+        </span>
+      </div>
+    ) : null;
   /** `AttachmentGroup` drops `web_search` attachments, and the nested segment
    *  renders with `hideAttachments` so its own `WebSearch` row stands down
    *  for this hoist — so without `SearchVerticals` here a phase containing a
@@ -730,9 +736,47 @@ export default function ActivityPhaseGroup({
     <>
       {group}
       {research === 'live' && !isExpanded && publicUpdate}
+      {hasContinuation && !isExpanded && (
+        <ResearchContinuation parts={continuation} attachments={continuationAttachments} />
+      )}
       {liveParts && <Hoisted parts={liveParts} attachments={attachments} />}
       {media}
       {cursor}
     </>
+  );
+}
+
+function ResearchContinuation({
+  parts,
+  attachments,
+}: {
+  parts: TMessageContentParts[];
+  attachments?: TAttachment[];
+}) {
+  const localize = useLocalize();
+  const thinking = parts[0]?.type === ContentTypes.THINK;
+  const summary = summarizeSpan(parts, mapAttachments(attachments ?? []));
+  const pending = !thinking && parts.some((part) => !summary.metaOf(part)?.hasOutput);
+  let label = localize('com_ui_web_searched');
+  if (thinking) label = localize('com_ui_thinking');
+  else if (pending) label = localize('com_ui_web_searching');
+  else if (isSpanFailed(summary.failed, summary.total)) label = localize('com_ui_failed');
+  else if (summary.cancelled > 0) label = localize('com_ui_cancelled');
+  return (
+    <div className={TOOL_ROW_CLASSES} role="status" data-testid="research-continuation">
+      {thinking ? (
+        <span className={ROW_GLYPH_SLOT} aria-hidden="true">
+          <Lightbulb size={14} />
+        </span>
+      ) : (
+        <SpanGlyph parts={parts} attachments={attachments} />
+      )}
+      <span>{label}</span>
+      {summary.total > 1 && (
+        <span className="text-text-secondary text-xs">
+          · {localize('com_ui_n_searches', { 0: String(summary.total) })}
+        </span>
+      )}
+    </div>
   );
 }

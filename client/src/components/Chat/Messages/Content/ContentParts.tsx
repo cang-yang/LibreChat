@@ -1220,6 +1220,20 @@ const ContentPartsBody = memo(function ContentPartsBody({
           )
         : -1;
       const note = segment.content[noteIndex];
+      // The fold already shows everything through the latest public note. Only
+      // project the newest run after it; never borrow sources from an earlier run.
+      const continuation: TMessageContentParts[] = [];
+      if (noteIndex >= 0) {
+        for (let i = segment.content.length - 1; i > noteIndex; i--) {
+          const part = segment.content[i];
+          if (part?.type === ContentTypes.THINK) {
+            if (continuation.length === 0) continuation.push(part);
+            break;
+          }
+          if (part?.type === ContentTypes.TOOL_CALL) continuation.push(part);
+        }
+        continuation.reverse();
+      }
       /** While a run streams, the cursor sits INSIDE a synthesized span.
        *  A collapsed card would swallow it, so the card carries it below
        *  the header and the nested body stands down. */
@@ -1276,6 +1290,10 @@ const ContentPartsBody = memo(function ContentPartsBody({
           research={segment.research ? researchState : undefined}
           publicUpdate={
             note == null ? undefined : renderPart(note, segmentIndices[noteIndex], false)
+          }
+          continuation={continuation}
+          continuationAttachments={
+            continuation.length > 0 ? collectPhaseAttachments(continuation) : undefined
           }
           labelPart={segment.labelPart}
           hasContent={segment.hasContent}
