@@ -28,7 +28,7 @@ interface SourceItemProps {
   expanded?: boolean;
 }
 
-function SourceItem({ source, expanded = false }: SourceItemProps) {
+export function SourceItem({ source, expanded = false }: SourceItemProps) {
   const localize = useLocalize();
   const domain = getCleanDomain(source.link);
 

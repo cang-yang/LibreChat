@@ -1,18 +1,20 @@
 import { useId, useCallback, useEffect, useMemo, useRef, useState, useContext } from 'react';
 import { useAtomValue } from 'jotai';
-import { ContentTypes } from 'librechat-data-provider';
+import { Button, disclosureChevronVariants } from '@librechat/client';
 import { Check, CircleX, Lightbulb, ChevronDown, TriangleAlert } from 'lucide-react';
-import {
-  getOutcomeStatus,
-  isSpanFailed,
-  summarizeSpan,
-  getActivityLabelText,
-} from '@librechat/chat';
+import { ContentTypes, Tools, readableReasoning, isOpaqueReasoning } from 'librechat-data-provider';
 import {
   GeneratedToolLabelContext,
   useLazyCollapseBody,
   useThrottledValue,
 } from '@librechat/chat/react';
+import {
+  getOutcomeStatus,
+  isSpanFailed,
+  summarizeSpan,
+  parseJsonField,
+  getActivityLabelText,
+} from '@librechat/chat';
 import {
   PhaseLabel,
   FOLD_EASING,
@@ -31,12 +33,13 @@ import {
   useExpandCollapse,
   EXPAND_TRANSITION,
 } from '@librechat/chat/components';
-import type { TAttachment, TMessageContentParts } from 'librechat-data-provider';
+import type { SearchResultData, TAttachment, TMessageContentParts } from 'librechat-data-provider';
 import type { RailHover } from '@librechat/chat/components';
 import type { CSSProperties, ReactNode } from 'react';
 import {
   getLiveActivity,
   getSpanIconNames,
+  getStandardToolCall,
   LIVE_ACTIVITY_THROTTLE_MS,
   LIVE_REASONING_HOLD_MS,
 } from './live';
@@ -44,12 +47,13 @@ import { useLocalize, scheduleMessageContentLayoutReconcile } from '~/hooks';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import { sandboxStartingByToolCallId } from '~/hooks/SSE/sandbox';
 import { useMCPIconMap, useMCPServerNames } from '~/hooks/MCP';
+import { collectSources, getSourceDomains } from './sources';
 import { MCPAppViews } from '~/components/MCPUIResource';
 import { MessageSurfaceContext } from '../ui/surface';
+import { SourceItem } from '~/components/Web/Sources';
 import Hoisted from './Parts/OpenAIImageGen/Hoisted';
 import { HeaderActionSlotContext } from './slot';
 import { StackedToolIcons } from './ToolOutput';
-import { getSourceDomains } from './sources';
 import { mapAttachments } from '~/utils/map';
 import { AttachmentGroup } from './Parts';
 import SearchVerticals from './verticals';
@@ -348,6 +352,7 @@ export default function ActivityPhaseGroup({
   research,
   publicUpdate,
   continuation,
+  continuationStart,
   continuationAttachments,
   onExpansionChange,
 }: {
@@ -373,6 +378,7 @@ export default function ActivityPhaseGroup({
   research?: 'live' | 'settled';
   publicUpdate?: ReactNode;
   continuation?: TMessageContentParts[];
+  continuationStart?: number;
   continuationAttachments?: TAttachment[];
   onExpansionChange?: (expanded: boolean) => void;
 }) {
@@ -737,7 +743,11 @@ export default function ActivityPhaseGroup({
       {group}
       {research === 'live' && !isExpanded && publicUpdate}
       {hasContinuation && !isExpanded && (
-        <ResearchContinuation parts={continuation} attachments={continuationAttachments} />
+        <ResearchContinuation
+          key={`${continuationStart}:${continuation[0]?.type}`}
+          parts={continuation}
+          attachments={continuationAttachments}
+        />
       )}
       {liveParts && <Hoisted parts={liveParts} attachments={attachments} />}
       {media}
@@ -754,6 +764,8 @@ function ResearchContinuation({
   attachments?: TAttachment[];
 }) {
   const localize = useLocalize();
+  const [expanded, setExpanded] = useState(false);
+  const panelId = useId();
   const thinking = parts[0]?.type === ContentTypes.THINK;
   const summary = summarizeSpan(parts, mapAttachments(attachments ?? []));
   const pending = !thinking && parts.some((part) => !summary.metaOf(part)?.hasOutput);
@@ -763,20 +775,94 @@ function ResearchContinuation({
   else if (isSpanFailed(summary.failed, summary.total)) label = localize('com_ui_failed');
   else if (summary.cancelled > 0) label = localize('com_ui_cancelled');
   return (
-    <div className={TOOL_ROW_CLASSES} role="status" data-testid="research-continuation">
-      {thinking ? (
-        <span className={ROW_GLYPH_SLOT} aria-hidden="true">
-          <Lightbulb size={14} />
-        </span>
-      ) : (
-        <SpanGlyph parts={parts} attachments={attachments} />
-      )}
-      <span>{label}</span>
-      {summary.total > 1 && (
-        <span className="text-text-secondary text-xs">
-          · {localize('com_ui_n_searches', { 0: String(summary.total) })}
-        </span>
-      )}
+    <div data-testid="research-continuation">
+      <Button
+        type="button"
+        variant="disclosure"
+        className="group/disclosure my-1.5 min-h-5 w-full"
+        aria-controls={panelId}
+        aria-expanded={expanded}
+        onClick={() => setExpanded((open) => !open)}
+      >
+        {thinking ? (
+          <span className={ROW_GLYPH_SLOT} aria-hidden="true">
+            <Lightbulb size={14} />
+          </span>
+        ) : (
+          <SpanGlyph parts={parts} attachments={attachments} />
+        )}
+        <span>{label}</span>
+        {summary.total > 1 && (
+          <span className="text-text-secondary text-xs">
+            · {localize('com_ui_n_searches', { 0: String(summary.total) })}
+          </span>
+        )}
+        <ChevronDown
+          aria-hidden="true"
+          className={cn(disclosureChevronVariants({ expanded }), 'ms-auto size-4')}
+        />
+      </Button>
+      <div
+        id={panelId}
+        hidden={!expanded}
+        className="text-text-secondary ms-6 max-h-72 space-y-2 overflow-y-auto text-sm"
+      >
+        {expanded && <ResearchDetails parts={parts} attachments={attachments} pending={pending} />}
+      </div>
     </div>
+  );
+}
+
+function ResearchDetails({
+  parts,
+  attachments,
+  pending,
+}: {
+  parts: TMessageContentParts[];
+  attachments?: TAttachment[];
+  pending: boolean;
+}) {
+  const localize = useLocalize();
+  const first = parts[0];
+  if (first?.type === ContentTypes.THINK) {
+    const raw = typeof first.think === 'string' ? first.think : (first.think?.value ?? '');
+    const available = isOpaqueReasoning(raw)
+      ? localize('com_ui_reasoning_encrypted_description')
+      : readableReasoning(raw, true)
+          .replace(/^<think>\s*|\s*<\/think>$/g, '')
+          .trim();
+    return (
+      <p className="break-words whitespace-pre-wrap">
+        {available || first.reasoning_label || localize('com_ui_mcp_no_description')}
+      </p>
+    );
+  }
+  const queries = new Set(
+    parts
+      .map((part) => parseJsonField(getStandardToolCall(part)?.args, 'query').trim())
+      .filter(Boolean),
+  );
+  const results: Record<string, SearchResultData> = {};
+  for (const att of attachments ?? []) {
+    if (att.type === Tools.web_search && att.web_search) {
+      results[JSON.stringify([att.toolCallId, att.agentId, att.stepId, att.web_search.turn ?? 0])] =
+        att.web_search;
+    }
+  }
+  const sources = collectSources(results).filter((source) => /^https?:\/\//i.test(source.link));
+  return (
+    <>
+      {Array.from(queries, (query) => (
+        <p className="break-words" key={query}>
+          {query}
+        </p>
+      ))}
+      {sources.map((source) => (
+        <SourceItem key={source.link} source={source} expanded />
+      ))}
+      {!queries.size && !sources.length && (
+        <p>{localize(pending ? 'com_ui_loading' : 'com_sources_temporarily_unavailable')}</p>
+      )}
+    </>
   );
 }

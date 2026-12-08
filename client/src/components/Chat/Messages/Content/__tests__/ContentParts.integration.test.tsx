@@ -206,6 +206,9 @@ jest.mock('../Parts', () => ({
 
 jest.mock('~/components/Web/Sources', () => ({
   __esModule: true,
+  SourceItem: ({ source }: { source: { link: string; title: string } }) => (
+    <a href={source.link}>{source.title}</a>
+  ),
   default: ({ messageId, conversationId }: { messageId?: string; conversationId?: string }) => {
     const { searchResults } = jest
       .requireActual<typeof import('~/Providers/SearchContext')>('~/Providers/SearchContext')
@@ -359,7 +362,7 @@ describe('search progress', () => {
     const search = (id: string): TMessageContentParts =>
       ({
         type: ContentTypes.TOOL_CALL,
-        tool_call: { id, name: Tools.web_search, args: '{}' },
+        tool_call: { id, name: Tools.web_search, args: JSON.stringify({ query: `Lookup ${id}` }) },
       }) as TMessageContentParts;
     const note: TMessageContentParts = {
       type: ContentTypes.TEXT,
@@ -367,10 +370,11 @@ describe('search progress', () => {
       text: 'One source gives the renewal price. I will compare the terms.',
     };
     const parts = [search('site-1'), note, search('site-2')];
-    const frame = (content: TMessageContentParts[]) => (
+    const frame = (content: TMessageContentParts[], attachments?: TAttachment[]) => (
       <RecoilRoot>
         <ContentParts
           messageId="research"
+          attachments={attachments}
           content={content}
           isCreatedByUser={false}
           isLast
@@ -388,6 +392,10 @@ describe('search progress', () => {
     rerender(frame([...parts.slice(0, 2), thought]));
     expect(screen.getByTestId('research-continuation')).toHaveTextContent('com_ui_thinking');
     expect(screen.queryByText('working')).toBeNull();
+    const details = () => within(screen.getByTestId('research-continuation')).getByRole('button');
+    fireEvent.click(details());
+    expect(screen.getByText('working')).toBeVisible();
+    expect(screen.getByTestId('activity-phase-panel')).toHaveAttribute('aria-hidden', 'true');
     rerender(frame(parts));
     const row = screen.getByTestId('research-continuation');
     expect(row).toBeVisible();
@@ -396,11 +404,29 @@ describe('search progress', () => {
       Node.DOCUMENT_POSITION_FOLLOWING,
     );
     expect(screen.queryByTestId('activity-phase-cursor')).toBeNull();
+    expect(details()).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(details());
+    expect(screen.getByText('Lookup site-2')).toBeVisible();
+    expect(screen.queryByText('Lookup site-1')).toBeNull();
+    const results = (id: string): TAttachment =>
+      ({
+        toolCallId: id,
+        type: Tools.web_search,
+        messageId: 'research',
+        web_search: { turn: 0, organic: [{ title: id, link: `https://${id}.example` }] },
+      }) as TAttachment;
+    rerender(frame([...parts, search('site-3')], [results('site-1'), results('site-2')]));
+    expect(details()).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByText('Lookup site-3')).toBeVisible();
+    expect(within(row).getByRole('link', { name: 'site-2' })).toBeVisible();
+    expect(within(row).queryByRole('link', { name: 'site-1' })).toBeNull();
+    fireEvent.click(details());
+    expect(screen.queryByText('Lookup site-2')).toBeNull();
     rerender(frame([...parts, { ...note, text: 'Checking the exception next.' }]));
     expect(screen.getByText('Checking the exception next.')).toBeVisible();
     expect(screen.queryByTestId('research-continuation')).toBeNull();
     rerender(frame(parts));
-    fireEvent.click(screen.getByRole('button', { name: 'com_ui_web_searching' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'com_ui_web_searching' })[0]);
     expect(screen.getByTestId('activity-phase-panel')).toHaveAttribute('aria-hidden', 'false');
     expect(screen.queryByTestId('research-continuation')).toBeNull();
     rerender(frame([...parts, makeTextPart('Answer starts here')]));

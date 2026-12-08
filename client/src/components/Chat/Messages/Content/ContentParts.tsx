@@ -1223,14 +1223,21 @@ const ContentPartsBody = memo(function ContentPartsBody({
       // The fold already shows everything through the latest public note. Only
       // project the newest run after it; never borrow sources from an earlier run.
       const continuation: TMessageContentParts[] = [];
+      let continuationStart = -1;
       if (noteIndex >= 0) {
         for (let i = segment.content.length - 1; i > noteIndex; i--) {
           const part = segment.content[i];
           if (part?.type === ContentTypes.THINK) {
-            if (continuation.length === 0) continuation.push(part);
+            if (continuation.length === 0) {
+              continuation.push(part);
+              continuationStart = segmentIndices[i];
+            }
             break;
           }
-          if (part?.type === ContentTypes.TOOL_CALL) continuation.push(part);
+          if (part?.type === ContentTypes.TOOL_CALL) {
+            continuation.push(part);
+            continuationStart = segmentIndices[i];
+          }
         }
         continuation.reverse();
       }
@@ -1292,6 +1299,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
             note == null ? undefined : renderPart(note, segmentIndices[noteIndex], false)
           }
           continuation={continuation}
+          continuationStart={continuationStart}
           continuationAttachments={
             continuation.length > 0 ? collectPhaseAttachments(continuation) : undefined
           }
