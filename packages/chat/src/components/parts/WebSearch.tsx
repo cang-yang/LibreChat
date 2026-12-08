@@ -489,8 +489,16 @@ export default function WebSearch({
         {genericProgressText}
       </span>
       <span className={ROW_GLYPH_SLOT} aria-hidden="true">
-        {showSources && renderStackedFavicons?.({ sources: streamingSources, start: -5 })}
-        <Globe className="text-text-secondary size-4 shrink-0" />
+        {showSources && renderFavicon ? (
+          <SourceFaviconStack sources={streamingSources} renderFavicon={renderFavicon} />
+        ) : (
+          ((showSources
+            ? renderStackedFavicons?.({
+                sources: getUniqueDomainSources(streamingSources, MAX_VISIBLE_FAVICONS),
+                start: 0,
+              })
+            : null) ?? <Globe className="text-text-secondary size-4 shrink-0" />)
+        )}
       </span>
       <Shimmer className="tool-status-text min-w-0 truncate font-medium">{progressText}</Shimmer>
     </div>

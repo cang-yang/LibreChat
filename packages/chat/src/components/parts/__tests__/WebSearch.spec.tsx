@@ -94,7 +94,7 @@ describe('WebSearch', () => {
     expect(screen.getByTestId('failed-call')).toBeInTheDocument();
   });
 
-  it('draws streaming icons through the host and keeps the globe', () => {
+  it('supports a streaming host that supplies only the stack renderer', () => {
     render(
       <WebSearch
         initialProgress={0.5}

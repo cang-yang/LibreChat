@@ -289,10 +289,10 @@ describe('WebSearch', () => {
         initialProgress: 0.5,
       });
 
-      const favicons = screen.getByTestId('stacked-favicons');
+      const favicons = screen.getAllByTestId('favicon');
       // Both turn-0 sources show immediately — including the unprocessed one —
       // while the turn-1 source stays scoped out.
-      expect(Number(favicons.getAttribute('data-count'))).toBe(2);
+      expect(favicons.map((icon) => icon.getAttribute('data-domain'))).toEqual(['a.com', 'b.com']);
       expect(screen.getAllByText('Processing results').length).toBeGreaterThanOrEqual(1);
     });
 
@@ -308,7 +308,7 @@ describe('WebSearch', () => {
         initialProgress: 0.5,
       });
 
-      expect(screen.queryByTestId('stacked-favicons')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('favicon')).not.toBeInTheDocument();
       expect(screen.getAllByText('Searching the web').length).toBeGreaterThanOrEqual(1);
     });
   });
