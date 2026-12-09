@@ -1305,7 +1305,9 @@ export async function initializeAgent(
       ? inputAgent.tools
       : narrowGrantedTools(params.req, inputAgent.id, inputAgent.tools);
   const chatInstructions = isInitialAgent
-    ? (runtime.appConfig?.endpoints?.agents?.chatInstructions ?? process.env.LC_CHAT_INSTRUCTIONS)?.trim()
+    ? (
+        runtime.appConfig?.endpoints?.agents?.chatInstructions ?? process.env.LC_CHAT_INSTRUCTIONS
+      )?.trim()
     : undefined;
   const agent =
     shouldUseChatProjectContext || chatInstructions || grantedTools !== inputAgent.tools
@@ -1846,7 +1848,9 @@ export async function initializeAgent(
   let branchImages: IMongoFile[] = [];
   const generatedCodeImageIds = new Set<string>();
   const wantsImageEdit =
-    hasImageEditResourceTool(resourceToolNames) && !sentRequestFiles.some(isEditableImageFile);
+    !wantsImageRefs &&
+    hasImageEditResourceTool(resourceToolNames) &&
+    !sentRequestFiles.some(isEditableImageFile);
   let conversationImageFileIds: string[] = [];
   let conversationImageFiles: IMongoFile[] = [];
 
@@ -1866,7 +1870,9 @@ export async function initializeAgent(
     /* Provisioning and image-edit fallback both follow the active branch when anchored so
      * sibling branches do not leak files into the turn. */
     const needsThreadWalk =
-      (wantsProvisioning || wantsImageEdit || wantsImageRefs) && threadAnchor != null && getThreadMessages != null;
+      (wantsProvisioning || wantsImageEdit || wantsImageRefs) &&
+      threadAnchor != null &&
+      getThreadMessages != null;
 
     /**
      * The conversation's file refs and the thread walk share no inputs, so they resolve
@@ -1906,11 +1912,13 @@ export async function initializeAgent(
      *  this layer. */
     const threadFileIds =
       threadMessages && threadMessages.length > 0
-        ? included(getThreadData(
-            threadMessages,
-            threadAnchor,
-            wantsCodeFiles ? generatedCodeImageIds : undefined,
-          ).fileIds)
+        ? included(
+            getThreadData(
+              threadMessages,
+              threadAnchor,
+              wantsCodeFiles ? generatedCodeImageIds : undefined,
+            ).fileIds,
+          )
         : undefined;
     if (wantsImageRefs && threadFileIds) {
       branchReferenceIds = threadFileIds;

@@ -319,14 +319,7 @@ const buildTools = (): Record<string, ToolRenderer> => ({
   ),
   set_memory: renderMemory('set_memory'),
   delete_memory: renderMemory('delete_memory'),
-  read_file: ({
-    toolCall,
-    toolCallId,
-    attachments,
-    isSubmitting,
-    hideAttachments,
-    onToolExpand,
-  }) => (
+  read_file: ({ toolCall, toolCallId, attachments, isSubmitting, onToolExpand }) => (
     <ReadFileCall
       toolCallId={toolCallId}
       stepId={toolCall.stepId}
@@ -336,7 +329,6 @@ const buildTools = (): Record<string, ToolRenderer> => ({
       isSubmitting={isSubmitting}
       runStepStatus={toolCall.runStepStatus}
       attachments={attachments}
-      hideAttachments={hideAttachments}
       onExpand={onToolExpand}
     />
   ),

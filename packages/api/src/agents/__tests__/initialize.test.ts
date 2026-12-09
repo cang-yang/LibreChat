@@ -413,7 +413,7 @@ describe('initializeAgent — execution context', () => {
         'original',
       ]);
       expect(result.requestAttachments ?? []).toEqual([]);
-      expect(db.updateFilesUsage).not.toHaveBeenCalled();
+      expect(db.recordFilesUsage).not.toHaveBeenCalled();
     } finally {
       if (oldBase == null) delete process.env.IMAGE_GEN_OAI_BASEURL;
       else process.env.IMAGE_GEN_OAI_BASEURL = oldBase;

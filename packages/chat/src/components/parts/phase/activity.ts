@@ -54,6 +54,8 @@ export type LiveActivity = {
 /** Every key a live header can say, so the host's typed `localize` fits. */
 type LiveActivityKey =
   | ToolFriendlyNameKey
+  | 'com_ui_tool_failed'
+  | 'com_ui_image_moderation_blocked'
   | 'com_ui_completed_function'
   | 'com_ui_preparing_action'
   | 'com_ui_running_action'

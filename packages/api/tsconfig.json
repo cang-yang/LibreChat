@@ -8,7 +8,14 @@
     "target": "es2015",
     "moduleResolution": "bundler",
     "allowSyntheticDefaultImports": true,
-    "lib": ["es2017", "dom", "ES2021.String", "ES2021.WeakRef", "ES2022.Error"],
+    "lib": [
+      "es2017",
+      "dom",
+      "dom.asynciterable",
+      "ES2021.String",
+      "ES2021.WeakRef",
+      "ES2022.Error"
+    ],
     "allowJs": true,
     "skipLibCheck": true,
     "esModuleInterop": true,

@@ -481,12 +481,23 @@ const ContentPartsBody = memo(function ContentPartsBody({
     if (nestedActivityPhase) {
       return undefined;
     }
-    const grouped = groupActivityPhases(content, messageLaneGroups, foldsLiveTail,
-      isLast && effectiveIsSubmitting ? 'streaming' : 'history');
+    const grouped = groupActivityPhases(
+      content,
+      messageLaneGroups,
+      foldsLiveTail,
+      isLast && effectiveIsSubmitting ? 'streaming' : 'history',
+    );
     groupedSegments.current =
       grouped == null ? undefined : shareActivitySegments(groupedSegments.current, grouped);
     return groupedSegments.current;
-  }, [nestedActivityPhase, content, messageLaneGroups, foldsLiveTail, isLast, effectiveIsSubmitting]);
+  }, [
+    nestedActivityPhase,
+    content,
+    messageLaneGroups,
+    foldsLiveTail,
+    isLast,
+    effectiveIsSubmitting,
+  ]);
   const inheritedHiddenFiles = useContext(HiddenAttachmentsContext);
   const sharedRows = useRef<ReadonlyMap<string, FileRow>>(new Map());
   const fileRows = useMemo(() => {
@@ -1156,6 +1167,21 @@ const ContentPartsBody = memo(function ContentPartsBody({
        *  `toolGroupId` uses an occurrence counter. */
       const cardKey = stableCardKey(segment);
       const labelText = getActivityLabelText(segment.labelPart);
+      const researching =
+        segment.research &&
+        isLast &&
+        effectiveIsSubmitting &&
+        phaseSegments[phaseSegments.length - 1] === segment;
+      let note = -1;
+      if (researching) {
+        for (let index = segment.content.length - 1; index >= 0; index--) {
+          const part = segment.content[index];
+          if (part?.type === ContentTypes.TEXT && !isEmptyTextPart(part)) {
+            note = index;
+            break;
+          }
+        }
+      }
       const holdsTail = segment.contentIndices.some(
         (index) => absoluteIndexAt(index) === lastContentIdx,
       );
@@ -1186,9 +1212,10 @@ const ContentPartsBody = memo(function ContentPartsBody({
           ...renderFiles(segment.content),
         ];
       }
+      const researchState = researching ? '-live' : '-settled';
       return [
         <PhaseCard
-          key={`activity-phase-${cardKey}`}
+          key={`activity-phase-${cardKey}${segment.research ? researchState : ''}`}
           segment={segment}
           cardKey={cardKey}
           nested={nested}
@@ -1222,6 +1249,16 @@ const ContentPartsBody = memo(function ContentPartsBody({
                 absoluteIndexAt(segment.labelIndex) === lastContentIdx
           }
         />,
+        ...(note >= 0
+          ? [
+              renderSegment(
+                segment.content.slice(note),
+                absoluteIndexAt(segment.contentIndices[note]),
+                segment.contentIndices.slice(note).map(absoluteIndexAt),
+                `research-note-${cardKey}`,
+              ),
+            ]
+          : []),
         ...renderFiles(segment.content),
       ];
     });
