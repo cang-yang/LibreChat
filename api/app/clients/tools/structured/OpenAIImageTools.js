@@ -10,9 +10,16 @@ const {
   oaiToolkit,
   isCodexImageRoute,
   imageReferenceLabel,
+  assertImagePrompt,
+  getImageData,
   extractBaseURL,
-  getProxyDispatcher,
+  EMPTY_IMAGE_MESSAGE,
   applyAxiosProxyConfig,
+  getOutboundDispatcher,
+  configuredRequestBudget,
+  getImageGenClientOptions,
+  appendImageEditOptions,
+  resolveImageOutputFormat,
 } = require('@librechat/api');
 const { getStrategyFunctions } = require('~/server/services/Files/strategies');
 const { getFiles } = require('~/models');
@@ -237,9 +244,7 @@ function createOpenAIImageTools(fields = {}) {
       },
       runnableConfig,
     ) => {
-      if (!prompt) {
-        throw new Error('Missing required field: prompt');
-      }
+      assertImagePrompt(prompt);
       if (turn?.blocked || turn?.uncertain) return stopAfterFailure();
       if (isCodex && background === 'transparent') {
         return reportImageFailure('generate', 'unsupported_background', null, req);
@@ -247,27 +252,16 @@ function createOpenAIImageTools(fields = {}) {
       if (isCodex && n !== 1) {
         return reportImageFailure('generate', 'unsupported_count', null, req);
       }
-      const clientConfig = { ...closureConfig };
-      const proxyDispatcher = getProxyDispatcher();
-      if (proxyDispatcher) {
-        clientConfig.fetchOptions = {
-          dispatcher: proxyDispatcher,
-        };
-      }
-
       /** @type {OpenAI} */
-      const openai = new OpenAI(clientConfig);
-      let output_format = imageOutputType;
-      if (
-        background === 'transparent' &&
-        output_format !== EImageOutputType.PNG &&
-        output_format !== EImageOutputType.WEBP
-      ) {
+      const openai = new OpenAI({
+        ...closureConfig,
+        ...getImageGenClientOptions(req?.config, getOutboundDispatcher),
+      });
+      const output_format = resolveImageOutputFormat(background, imageOutputType, () => {
         logger.warn(
           '[ImageGenOAI] Transparent background requires PNG or WebP format, defaulting to PNG',
         );
-        output_format = EImageOutputType.PNG;
-      }
+      });
 
       let resp;
       /** @type {AbortSignal} */
@@ -334,12 +328,10 @@ function createOpenAIImageTools(fields = {}) {
 
       // For gpt-image-1, the response contains base64-encoded images
       // TODO: handle cost in `resp.usage`
-      const base64Image = resp.data?.[0]?.b64_json;
+      const base64Image = getImageData(resp);
 
       if (!base64Image) {
-        return returnValue(
-          'No image data returned from OpenAI API. There may be a problem with the API or your configuration.',
-        );
+        return returnValue(EMPTY_IMAGE_MESSAGE);
       }
 
       const content = [
@@ -370,19 +362,13 @@ function createOpenAIImageTools(fields = {}) {
    * Image Editing Tool
    */
   const imageEditTool = tool(
-    async ({ prompt, image_ids, quality = 'auto', size = 'auto' }, runnableConfig) => {
-      if (!prompt) {
-        throw new Error('Missing required field: prompt');
-      }
+    async (
+      { prompt, image_ids, background = 'auto', quality = 'auto', size = 'auto' },
+      runnableConfig,
+    ) => {
+      assertImagePrompt(prompt);
       if (turn?.blocked || turn?.uncertain) return stopAfterFailure();
-
-      const clientConfig = { ...closureConfig };
-      const proxyDispatcher = getProxyDispatcher();
-      if (proxyDispatcher) {
-        clientConfig.fetchOptions = {
-          dispatcher: proxyDispatcher,
-        };
-      }
+      if (isCodex && background === 'transparent') return reportImageFailure('edit', 'unsupported_background', null, req);
 
       const formData = new FormData();
       formData.append('model', imageModel);
@@ -390,11 +376,17 @@ function createOpenAIImageTools(fields = {}) {
       // TODO: `mask` support
       // TODO: more than 1 image support
       // formData.append('n', n.toString());
-      formData.append('quality', quality);
-      formData.append('size', size);
-      if (isCodex) {
-        formData.append('output_format', 'png');
-      }
+      const output_format = appendImageEditOptions(formData, {
+        background,
+        configuredOutputFormat: isCodex ? EImageOutputType.PNG : imageOutputType,
+        quality,
+        size,
+        onFallback: () => {
+          logger.warn(
+            '[ImageEditOAI] Transparent background requires PNG or WebP format, defaulting to PNG',
+          );
+        },
+      });
 
       /** @type {Record<FileSources, undefined | NodeStreamDownloader<File>>} */
       const streamMethods = {};
@@ -506,8 +498,8 @@ function createOpenAIImageTools(fields = {}) {
         headers['Authorization'] = `Bearer ${apiKey}`;
       }
 
-      /** @type {AbortSignal} */
-      let derivedSignal = null;
+      /** @type {AbortSignal | undefined} */
+      let derivedSignal;
       /** @type {() => void} */
       let abortHandler = null;
 
@@ -521,8 +513,8 @@ function createOpenAIImageTools(fields = {}) {
         /** @type {import('axios').AxiosRequestConfig} */
         const axiosConfig = {
           headers,
-          ...clientConfig,
-          signal: derivedSignal,
+          ...closureConfig,
+          ...configuredRequestBudget(req?.config, 'imageGenerationMs', derivedSignal),
           baseURL,
           ...(isCodex ? { timeout: 180_000 } : {}),
         };
@@ -540,24 +532,16 @@ function createOpenAIImageTools(fields = {}) {
           return attachCodexImage('edit', response?.data?.data?.[0]?.b64_json, EImageOutputType.PNG, runnableConfig?.signal);
         }
 
-        if (!response.data || !response.data.data || !response.data.data.length) {
-          return returnValue(
-            'No image data returned from OpenAI API. There may be a problem with the API or your configuration.',
-          );
-        }
-
-        const base64Image = response.data.data[0].b64_json;
+        const base64Image = getImageData(response.data);
         if (!base64Image) {
-          return returnValue(
-            'No image data returned from OpenAI API. There may be a problem with the API or your configuration.',
-          );
+          return returnValue(EMPTY_IMAGE_MESSAGE);
         }
 
         const content = [
           {
             type: ContentTypes.IMAGE_URL,
             image_url: {
-              url: `data:image/${imageOutputType};base64,${base64Image}`,
+              url: `data:image/${output_format};base64,${base64Image}`,
             },
           },
         ];

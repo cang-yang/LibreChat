@@ -65,7 +65,6 @@ export type TEndpointOption = Pick<
   | 'verbosity'
   | 'instructions'
   | 'additional_instructions'
-  | 'append_current_datetime'
   | 'tools'
   | 'stop'
   | 'region'
@@ -78,8 +77,7 @@ export type TEndpointOption = Pick<
   | 'thinkingLevel'
   | 'effort'
   | 'thinkingDisplay'
-  // Assistant/Agent fields
-  | 'assistant_id'
+  // Agent fields
   | 'agent_id'
   // UI/Display fields
   | 'iconURL'
@@ -100,8 +98,6 @@ export type TEndpointOption = Pick<
   // Fields specific to endpoint options that don't exist on TConversation
   modelDisplayLabel?: string;
   key?: string | null;
-  /** @deprecated Assistants API */
-  thread_id?: string;
   // Conversation identifiers for multi-response streams
   overrideConvoId?: string;
   overrideUserMessageId?: string;
@@ -146,6 +142,7 @@ export type TEphemeralAgent = {
 
 export type TPayload = Partial<TMessage> &
   Partial<TEndpointOption> & {
+    isEdited?: boolean;
     isContinued: boolean;
     isRegenerate?: boolean;
     /** Manual context compaction: summarize the branch up to `parentMessageId`
@@ -383,6 +380,8 @@ export type TAgentApiKeyListItem = {
   id: string;
   name: string;
   keyPrefix: string;
+  /** Issued to an integration, not the owner's personal key. It holds no MCP grants. */
+  bound?: boolean;
   lastUsedAt?: string;
   expiresAt?: string;
   createdAt: string;
@@ -390,6 +389,13 @@ export type TAgentApiKeyListItem = {
 
 export type TAgentApiKeyListResponse = {
   keys: TAgentApiKeyListItem[];
+  /** Runs started with a key may use only the MCP tools its owner granted it. */
+  grants?: boolean;
+};
+
+/** The agents an API key can be granted for: the ones its owner may run remotely. */
+export type TApiKeyAgentsResponse = {
+  agents: { id: string; name: string | null }[];
 };
 
 export type TUpdateConversationRequest = {
@@ -454,7 +460,6 @@ export type TAssignConversationToProjectResponse = {
 
 export type TDeleteConversationRequest = {
   conversationId?: string;
-  thread_id?: string;
   endpoint?: string;
   source?: string;
 };
@@ -575,6 +580,27 @@ export type TForkConvoRequest = {
   excludeFiles?: boolean;
 };
 
+/** The files a conversation leaves out of later turns: not sent to the model or its tools. */
+export type TFileExclusion = {
+  excludedFiles: string[];
+};
+
+/** Leaves `fileIds` out (`excluded: true`) or takes them back in, one direction per request. */
+export type TFileExclusionRequest = {
+  fileIds: string[];
+  excluded: boolean;
+};
+
+/** The code approval mode the owner picks for a saved conversation, run in progress included. */
+export type TCodeApprovalModeRequest = {
+  mode: CodeApprovalMode;
+};
+
+export type TCodeApprovalModeResponse = {
+  conversationId: string;
+  codeApprovalMode: CodeApprovalMode;
+};
+
 export type TForkConvoResponse = {
   conversation: TConversation;
   messages: TMessage[];
@@ -667,6 +693,7 @@ export type TCodeEnvironmentMoveResponse = {
 
 /** Sanitized results of server request shaping for each saved toggle state. */
 export type ResponsesApiRoute = {
+  firstPartyEndpoint?: boolean;
   default: boolean;
   on: boolean;
   off: boolean;
@@ -692,6 +719,7 @@ export type TConfig = {
   providerId?: ProviderId;
   version?: string;
   modelDisplayLabel?: string;
+  modelLabels?: Record<string, string>;
   userProvide?: boolean | null;
   userProvideURL?: boolean | null;
   userProvideAccessKeyId?: boolean;
@@ -711,6 +739,8 @@ export type TConfig = {
     /** Approval modes the endpoint policy permits the client to offer. */
     approvalModes?: CodeApprovalMode[];
   };
+  /** `endpoints.agents.promptCache.stableContext`: the server resolves prompt date variables. */
+  stableContext?: boolean;
   /** Effective subagents-per-agent cap served from `endpoints.agents.maxSubagents`. */
   maxSubagents?: number;
   fileSharing?: TAgentsEndpoint['fileSharing'];
@@ -1109,7 +1139,7 @@ export type TRefreshTokenResponse = {
 };
 
 export type TCheckUserKeyResponse = {
-  expiresAt: string;
+  expiresAt: string | null;
 };
 
 export type TRequestPasswordResetResponse = {
@@ -1137,6 +1167,8 @@ export type TPrompt = {
   createdAt: string;
   updatedAt: string;
   _id?: string;
+  /** The current content policy blocked this prompt; `prompt` is then empty. */
+  contentFilterBlocked?: boolean;
 };
 
 export const PromptGroupSources = {
@@ -1153,7 +1185,7 @@ export type TPromptGroup = {
   oneliner?: string;
   category?: string;
   productionId?: string | null;
-  productionPrompt?: Pick<TPrompt, 'prompt'> | null;
+  productionPrompt?: Pick<TPrompt, 'prompt' | 'contentFilterBlocked'> | null;
   author: string;
   authorName: string;
   isPublic?: boolean;
@@ -1331,7 +1363,12 @@ export type TPromptResolveErrorCode =
   | 'upstream'
   | 'invalid_response';
 
-export type TCustomConfigSpeechResponse = { [key: string]: string };
+export type TCustomConfigSpeechResponse = {
+  [key: string]: string | number | boolean | undefined;
+  cacheMaxEntries?: number;
+  engineTTS?: string;
+  engineSTT?: string;
+};
 
 export type TUserTermsResponse = {
   termsAccepted: boolean;
@@ -1343,7 +1380,7 @@ export type TAcceptTermsResponse = {
   termsAcceptedAt: Date | string;
 };
 
-export type TBannerResponse = TBanner | null;
+export type TBannerResponse = Pick<TBanner, 'bannerId' | 'message' | 'persistable'> | null;
 
 export type TUpdateFeedbackRequest = {
   feedback?: TMinimalFeedback;
@@ -1364,6 +1401,8 @@ export type TBalanceResponse = {
   lastRefill?: Date | string;
   refillAmount?: number;
   refillMode?: BalanceRefillMode;
+  /** ISO timestamp with offset that periods are aligned to; null or absent for rolling periods. */
+  refillAnchor?: string | null;
   /** Credits granted at the start of the current period; absent on records not yet granted one. */
   allotment?: number;
   /** When `allotment` was granted; a later `lastRefill` means a writer replaced the period without it. */

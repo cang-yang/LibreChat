@@ -28,8 +28,6 @@ on:
       - '!.github/workflows/**'
       - '.github/workflows/codegraph-e2e-votes.yml'
       - '.github/workflows/codegraph-e2e-vote-gate.yml'
-  schedule:
-    - cron: '17 * * * *'
 
 permissions: {}
 

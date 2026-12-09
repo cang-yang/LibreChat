@@ -74,12 +74,10 @@ RUN \
       src/agents/validationFeedback.spec.ts src/tools/toolkits/oai.spec.ts && \
       ../../node_modules/.bin/jest --runInBand --runTestsByPath src/agents/__tests__/initialize.test.ts \
         -t 'exposes only the current branch images') && \
+    (cd packages/chat && ../../node_modules/.bin/jest --runInBand --runTestsByPath \
+      src/components/parts/__tests__/ImageGen.spec.tsx src/components/parts/__tests__/ImageGen.states.spec.tsx) && \
     (cd client && ../node_modules/.bin/jest --runInBand --runTestsByPath \
-      src/components/Chat/Messages/Content/__tests__/OpenAIImageGen.test.tsx \
-      src/components/Chat/Messages/Content/__tests__/ImageGen.test.tsx \
-      src/components/Chat/Messages/Content/__tests__/WebSearch.test.tsx && \
-      ../node_modules/.bin/jest --runInBand --runTestsByPath src/components/Chat/Messages/Content/__tests__/LiveParity.test.tsx \
-        -t 'does not label an expanded failed image') && \
+      src/components/Web/__tests__/reading.test.tsx src/hooks/Endpoint/modelMenu.test.ts) && \
     npm prune --omit=dev --no-audit --no-fund && \
     npm cache clean --force
 

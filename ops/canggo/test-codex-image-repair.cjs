@@ -63,7 +63,16 @@ function fixture(opts = {}) {
       extractBaseURL: (url) => url,
       isCodexImageRoute: () => true,
       imageReferenceLabel: (id) => `ref_${id.slice(-12)}`,
-      getProxyDispatcher: () => null,
+      assertImagePrompt: (prompt) => { if (!prompt) throw Error('Missing prompt'); },
+      getImageGenClientOptions: () => ({}),
+      configuredRequestBudget: () => ({}),
+      resolveImageOutputFormat: (_background, format) => format,
+      appendImageEditOptions: (form, opts) => {
+        for (const key of ['quality', 'size']) form.append(key, opts[key]);
+        form.append('output_format', opts.configuredOutputFormat);
+        return opts.configuredOutputFormat;
+      },
+      getOutboundDispatcher: () => null,
       applyAxiosProxyConfig: () => {},
     },
     '~/server/services/Files/strategies': {

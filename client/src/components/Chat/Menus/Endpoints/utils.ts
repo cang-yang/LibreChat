@@ -1,28 +1,71 @@
 import React from 'react';
 import { Bot } from 'lucide-react';
-import { isAgentsEndpoint, isAssistantsEndpoint } from 'librechat-data-provider';
+import { isAgentsEndpoint, resolveLocalizedString } from 'librechat-data-provider';
 import type {
+  Agent,
   TModelSpec,
   TAgentsMap,
-  TAssistantsMap,
+  LocalizedString,
   TEndpointsConfig,
+  LocalizedLocaleInput,
 } from 'librechat-data-provider';
 import type { useLocalize } from '~/hooks';
+import SelectedModelAvatar from '~/components/Chat/Menus/Endpoints/components/SelectedModelAvatar';
+import { resolveProviderIcon, resolveFallbackProvider } from '~/hooks/Endpoint/useProviderIcon';
 import SpecIcon from '~/components/Chat/Menus/Endpoints/components/SpecIcon';
-import { resolveProviderIcon } from '~/hooks/Endpoint/useProviderIcon';
 import { createEndpointIcon } from '~/hooks/Endpoint/useEndpoints';
+import { getModelLabel, getSpecAgentAvatarURL } from '~/utils';
 import { Endpoint, SelectedValues } from '~/common';
-import { getSpecAgentAvatarURL } from '~/utils';
+
+type NamedEndpoint = Pick<Endpoint, 'value' | 'agentNames' | 'modelLabels'>;
+
+/**
+ * The name to show for a model, or `undefined` when it has none and should
+ * render its own id, so each caller keeps its own fallback.
+ *
+ * Agents carry names from their records. Every other endpoint may
+ * declare `modelLabels`, a display-only map from model id to label; the id stays
+ * what is selected, stored and sent upstream.
+ */
+export function getModelName(
+  endpoint: NamedEndpoint | null,
+  modelId: string | null,
+): string | undefined {
+  if (!endpoint || !modelId) {
+    return undefined;
+  }
+
+  let names = endpoint.modelLabels;
+  if (isAgentsEndpoint(endpoint.value)) {
+    names = endpoint.agentNames;
+  }
+
+  return getModelLabel(names, modelId);
+}
+
+/**
+ * The strings a model can be found by. A declared label is additive (labelling
+ * a model never makes its id unsearchable), while an agent name
+ * replaces the id on screen and so is searched in its place.
+ */
+export function modelSearchNames(endpoint: NamedEndpoint, modelId: string): string[] {
+  if (!isAgentsEndpoint(endpoint.value)) {
+    const label = getModelLabel(endpoint.modelLabels, modelId);
+    if (label) {
+      return [label, modelId];
+    }
+  }
+  return [getModelName(endpoint, modelId) ?? modelId];
+}
 
 export function filterItems<
   T extends {
-    label: string;
+    label: LocalizedString;
     name?: string;
     value?: string;
     hasModels?: boolean;
     models?: Array<{ name: string; isGlobal?: boolean }>;
-    modelLabels?: ReadonlyMap<string, string>;
-    modelMenuEmpty?: boolean;
+    modelLabels?: Record<string, string>;
     searchAliases?: string[];
     showMarketplace?: boolean;
   },
@@ -30,7 +73,6 @@ export function filterItems<
   items: T[],
   searchValue: string,
   agentsMap: TAgentsMap | undefined,
-  assistantsMap: TAssistantsMap | undefined,
   localize?: ReturnType<typeof useLocalize>,
 ): T[] | null {
   const searchTermLower = searchValue.trim().toLowerCase();
@@ -43,8 +85,17 @@ export function filterItems<
       return false;
     }
 
+    const labelMatches =
+      typeof item.label === 'string'
+        ? item.label.toLowerCase().includes(searchTermLower)
+        : item.label != null &&
+          typeof item.label === 'object' &&
+          Object.values(item.label).some(
+            (v) => typeof v === 'string' && v.toLowerCase().includes(searchTermLower),
+          );
+
     const itemMatches =
-      item.label.toLowerCase().includes(searchTermLower) ||
+      labelMatches ||
       (item.name && item.name.toLowerCase().includes(searchTermLower)) ||
       (item.value && item.value.toLowerCase().includes(searchTermLower)) ||
       item.searchAliases?.some((alias) => alias.toLowerCase().includes(searchTermLower)) ||
@@ -60,25 +111,21 @@ export function filterItems<
 
     if (item.models && item.models.length > 0) {
       return item.models.some((modelId) => {
-        if (
-          modelId.name.toLowerCase().includes(searchTermLower) ||
-          item.modelLabels?.get(modelId.name)?.toLowerCase().includes(searchTermLower)
-        ) {
+        if (modelId.name.toLowerCase().includes(searchTermLower)) {
           return true;
+        }
+
+        /* A declared label is additive; the id above stays searchable. */
+        if (!isAgentsEndpoint(item.value)) {
+          const label = getModelLabel(item.modelLabels, modelId.name);
+          if (label?.toLowerCase().includes(searchTermLower)) {
+            return true;
+          }
         }
 
         if (isAgentsEndpoint(item.value) && agentsMap && modelId.name in agentsMap) {
           const agentName = agentsMap[modelId.name]?.name;
           return typeof agentName === 'string' && agentName.toLowerCase().includes(searchTermLower);
-        }
-
-        if (isAssistantsEndpoint(item.value) && assistantsMap) {
-          const endpoint = item.value ?? '';
-          const assistant = assistantsMap[endpoint][modelId.name];
-          if (assistant && typeof assistant.name === 'string') {
-            return assistant.name.toLowerCase().includes(searchTermLower);
-          }
-          return false;
         }
 
         return false;
@@ -89,14 +136,34 @@ export function filterItems<
   });
 }
 
+type SelectorAgentsFilter = { editableOnly: boolean; pinnedAgentIds: Set<string> };
+
+/**
+ * Agents for the model selector. With the marketplace on, the selector lists only the agents
+ * the user can edit; agents they pinned stay in the list as well, so a pinned shared agent can
+ * be picked from the selector and not only from the sidebar.
+ */
+export function filterSelectorAgents(agents: Agent[], filter: SelectorAgentsFilter): Agent[];
+export function filterSelectorAgents(
+  agents: Agent[] | undefined,
+  filter: SelectorAgentsFilter,
+): Agent[] | undefined;
+export function filterSelectorAgents(
+  agents: Agent[] | undefined,
+  { editableOnly, pinnedAgentIds }: SelectorAgentsFilter,
+): Agent[] | undefined {
+  if (!editableOnly) {
+    return agents;
+  }
+  return agents?.filter((agent) => agent.isEditable !== false || pinnedAgentIds.has(agent.id));
+}
+
 export function shouldRenderEndpointOption(endpoint: {
   value?: string;
   hasModels?: boolean;
   modelMenuEmpty?: boolean;
 }): boolean {
-  return (
-    !endpoint.modelMenuEmpty && (!isAgentsEndpoint(endpoint.value) || endpoint.hasModels === true)
-  );
+  return !endpoint.modelMenuEmpty && (!isAgentsEndpoint(endpoint.value) || endpoint.hasModels === true);
 }
 
 export function filterModels(
@@ -104,7 +171,6 @@ export function filterModels(
   models: string[],
   searchValue: string,
   agentsMap: TAgentsMap | undefined,
-  assistantsMap: TAssistantsMap | undefined,
 ): string[] {
   const searchTermLower = searchValue.trim().toLowerCase();
   if (!searchTermLower) {
@@ -112,24 +178,21 @@ export function filterModels(
   }
 
   return models.filter((modelId) => {
-    let modelName = endpoint.modelLabels?.get(modelId) ?? modelId;
+    /* A declared label is additive; the id below stays searchable. */
+    if (!isAgentsEndpoint(endpoint.value)) {
+      const label = getModelLabel(endpoint.modelLabels, modelId);
+      if (label?.toLowerCase().includes(searchTermLower)) {
+        return true;
+      }
+    }
+
+    let modelName = modelId;
 
     if (isAgentsEndpoint(endpoint.value) && agentsMap && agentsMap[modelId]) {
       modelName = agentsMap[modelId]?.name || modelId;
-    } else if (
-      isAssistantsEndpoint(endpoint.value) &&
-      assistantsMap &&
-      assistantsMap[endpoint.value]
-    ) {
-      const assistant = assistantsMap[endpoint.value][modelId];
-      modelName =
-        typeof assistant.name === 'string' && assistant.name ? (assistant.name as string) : modelId;
     }
 
-    return (
-      modelName.toLowerCase().includes(searchTermLower) ||
-      modelId.toLowerCase().includes(searchTermLower)
-    );
+    return modelName.toLowerCase().includes(searchTermLower);
   });
 }
 
@@ -170,31 +233,26 @@ export function getSelectedIcon({
       return null;
     }
 
+    const fallbackIcon = selectedEndpoint.icon
+      ? createEndpointIcon(
+          endpoint,
+          resolveProviderIcon({ endpoint, endpointsConfig }),
+          model,
+          resolveFallbackProvider({ endpoint, endpointsConfig }),
+        )
+      : React.createElement(Bot, {
+          size: 20,
+          className: 'icon-md shrink-0 text-text-primary',
+        });
+
     if (selectedEndpoint.modelIcons?.[model]) {
-      const iconUrl = selectedEndpoint.modelIcons[model];
-      return React.createElement(
-        'div',
-        { className: 'h-5 w-5 overflow-hidden rounded-full' },
-        React.createElement('img', {
-          src: iconUrl,
-          alt: model,
-          className: 'h-full w-full object-cover',
-        }),
-      );
+      return React.createElement(SelectedModelAvatar, {
+        src: selectedEndpoint.modelIcons[model],
+        fallback: fallbackIcon,
+      });
     }
 
-    if (selectedEndpoint.icon) {
-      return createEndpointIcon(
-        endpoint,
-        resolveProviderIcon({ endpoint, endpointsConfig }),
-        model,
-      );
-    }
-
-    return React.createElement(Bot, {
-      size: 20,
-      className: 'icon-md shrink-0 text-text-primary',
-    });
+    return fallbackIcon;
   }
 
   if (endpoint) {
@@ -207,12 +265,14 @@ export function getSelectedIcon({
 
 export const getDisplayValue = ({
   localize,
+  lang,
   mappedEndpoints,
   selectedValues,
   modelSpecs,
   agentsMap,
 }: {
   localize: ReturnType<typeof useLocalize>;
+  lang?: LocalizedLocaleInput;
   selectedValues: SelectedValues;
   mappedEndpoints: Endpoint[];
   modelSpecs: TModelSpec[];
@@ -220,7 +280,11 @@ export const getDisplayValue = ({
 }) => {
   if (selectedValues.modelSpec) {
     const spec = modelSpecs.find((s) => s.name === selectedValues.modelSpec);
-    return spec?.label || spec?.name || localize('com_ui_select_model');
+    if (!spec) {
+      return localize('com_ui_select_model');
+    }
+    const label = resolveLocalizedString(spec.label, lang, spec.name);
+    return label || spec.name || localize('com_ui_select_model');
   }
 
   if (selectedValues.model && selectedValues.endpoint) {
@@ -229,26 +293,16 @@ export const getDisplayValue = ({
       return localize('com_ui_select_model');
     }
 
-    if (
-      isAgentsEndpoint(endpoint.value) &&
-      endpoint.agentNames &&
-      endpoint.agentNames[selectedValues.model]
-    ) {
-      return endpoint.agentNames[selectedValues.model];
-    } else if (isAgentsEndpoint(endpoint.value) && agentsMap) {
-      const agent = agentsMap[selectedValues.model];
-      return agent?.name || selectedValues.model;
+    const name = getModelName(endpoint, selectedValues.model);
+    if (name != null) {
+      return name;
     }
 
-    if (
-      isAssistantsEndpoint(endpoint.value) &&
-      endpoint.assistantNames &&
-      endpoint.assistantNames[selectedValues.model]
-    ) {
-      return endpoint.assistantNames[selectedValues.model];
+    if (isAgentsEndpoint(endpoint.value) && agentsMap) {
+      return agentsMap[selectedValues.model]?.name || selectedValues.model;
     }
 
-    return endpoint.modelLabels?.get(selectedValues.model) ?? selectedValues.model;
+    return selectedValues.model;
   }
 
   if (selectedValues.endpoint) {

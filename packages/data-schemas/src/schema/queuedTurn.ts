@@ -53,6 +53,8 @@ const terminalReceiptSchema = new Schema(
     admissionMode: { type: String, enum: ['warm', 'ordinary'] },
     generationId: { type: String, maxlength: 256 },
     generationCreatedAt: { type: Number, min: 0 },
+    userMessageId: String,
+    responseMessageId: String,
     effectivePredecessorCreatedAt: { type: Number, min: 0 },
     lineagePredecessorId: { type: String, maxlength: 128 },
     rootPredecessor: { type: Boolean, enum: [true] },
@@ -67,6 +69,18 @@ const steerSourceSchema = new Schema(
     clientSteerId: { type: String, required: true, maxlength: 128 },
     generationCreatedAt: { type: Number, required: true, min: 0 },
     handoffAt: { type: Date },
+  },
+  { _id: false },
+);
+
+const ephemeralRunSchema = new Schema(
+  {
+    endpoint: { type: String, required: true, maxlength: 256 },
+    endpointType: { type: String, maxlength: 256 },
+    spec: { type: String, maxlength: 256 },
+    settings: { type: Schema.Types.Mixed },
+    ephemeralAgent: { type: Schema.Types.Mixed },
+    tools: { type: [{ type: String, maxlength: 256 }], default: undefined },
   },
   { _id: false },
 );
@@ -119,6 +133,7 @@ const queuedTurnSchema: Schema<IAgentQueuedTurnDocument> = new Schema(
     },
     scheduledAt: { type: Date },
     steerSource: { type: steerSourceSchema },
+    ephemeralRun: { type: ephemeralRunSchema },
     claimId: { type: String, maxlength: 128 },
     claimBy: { type: String, maxlength: 256 },
     claimUntil: { type: Date },
