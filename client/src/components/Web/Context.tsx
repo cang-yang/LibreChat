@@ -73,6 +73,7 @@ export function useCompositeCitations(
   const { searchResults } = useSearchContext();
 
   const result: Array<t.Citation & t.Reference> = [];
+  const seenWebLinks = new Set<string>();
 
   for (const { turn, refType: _refType, index } of citations) {
     const refType = refTypeMap[_refType.toLowerCase()]
@@ -87,6 +88,10 @@ export function useCompositeCitations(
       continue;
     }
 
+    if (['search', 'news', 'ref'].includes(_refType) && source.link) {
+      if (seenWebLinks.has(source.link)) continue;
+      seenWebLinks.add(source.link);
+    }
     result.push({
       ...source,
       turn,

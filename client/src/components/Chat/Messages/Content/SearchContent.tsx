@@ -13,6 +13,7 @@ import type { ReactNode, ReactElement } from 'react';
 import { ErrorSourceProvider } from '~/components/Messages/Content/Error/source';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import { ErrorMessage, UnfinishedMessage } from './MessageContent';
+import Footnotes from '~/components/Web/Footnotes';
 import { cn, mapAttachments } from '~/utils';
 import { SearchContext } from '~/Providers';
 import MarkdownLite from './MarkdownLite';
@@ -109,6 +110,7 @@ const SearchContent = ({
               </DelayedRender>
             </Suspense>
           )}
+          {!message.isCreatedByUser && <Footnotes results={searchResults} />}
         </SearchContext.Provider>
       </ErrorSourceProvider>
     );

@@ -1241,8 +1241,11 @@ export async function initializeAgent(
     useChatProjectContext ?? params.req?.chatProjectContextEnabled === true;
   assertToolOptionsWithinLimits(suppliedAgent.tool_options);
   const inputAgent = restoreAgentInferenceInput(suppliedAgent);
-  const agent = shouldUseChatProjectContext ? { ...inputAgent } : inputAgent;
   const { user, appConfig } = runtime;
+  const chatInstructions = isInitialAgent
+    ? (appConfig?.endpoints?.agents?.chatInstructions ?? process.env.LC_CHAT_INSTRUCTIONS)?.trim()
+    : undefined;
+  const agent = shouldUseChatProjectContext || chatInstructions ? { ...inputAgent } : inputAgent;
   const requestFileOwnerId = user?.id;
   const requestFileOwnerScope: FileOwnerScope | undefined = requestFileOwnerId
     ? { userId: requestFileOwnerId, tenantId: user?.tenantId }
@@ -2779,6 +2782,13 @@ export async function initializeAgent(
       artifacts: agent.artifacts as never,
     });
     appendAdditionalInstructions(agent, artifactsPromptResult);
+  }
+
+  if (
+    chatInstructions &&
+    !agent.additional_instructions?.split('\n\n').includes(chatInstructions)
+  ) {
+    appendAdditionalInstructions(agent, chatInstructions);
   }
 
   let skillCount = 0;

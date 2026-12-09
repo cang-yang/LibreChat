@@ -2271,6 +2271,36 @@ describe('initializeAgent — stable and dynamic instruction fields', () => {
     expect(result.additional_instructions).toBeUndefined();
   });
 
+  it('adds deployment chat guidance once per primary turn without changing agent history', async () => {
+    const { agent, req, res, loadTools, db } = createMocks();
+    agent.additional_instructions = 'Existing dynamic';
+    const guidance =
+      'Take pride in your work and give it your best. Your commitment to excellence sets you apart.';
+    const options = {
+      req,
+      res,
+      agent,
+      loadTools,
+      endpointOption: { endpoint: EModelEndpoint.agents },
+      allowedProviders: new Set([Providers.OPENAI]),
+      isInitialAgent: true,
+    };
+    const previous = process.env.LC_CHAT_INSTRUCTIONS;
+    process.env.LC_CHAT_INSTRUCTIONS = guidance;
+    try {
+      for (let turn = 0; turn < 2; turn++) {
+        const result = await initializeAgent(options, db);
+        expect(result.additional_instructions).toBe(`Existing dynamic\n\n${guidance}`);
+        expect(agent.additional_instructions).toBe('Existing dynamic');
+      }
+      const secondary = await initializeAgent({ ...options, isInitialAgent: false }, db);
+      expect(secondary.additional_instructions).not.toContain(guidance);
+    } finally {
+      if (previous === undefined) delete process.env.LC_CHAT_INSTRUCTIONS;
+      else process.env.LC_CHAT_INSTRUCTIONS = previous;
+    }
+  });
+
   it('appends generated artifact guidance without replacing existing dynamic instructions', async () => {
     const { generateArtifactsPrompt } = jest.requireMock('~/prompts') as {
       generateArtifactsPrompt: jest.Mock;

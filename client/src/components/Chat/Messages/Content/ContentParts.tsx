@@ -54,6 +54,7 @@ import { useMCPAppsPolicy } from '~/Providers/MCPAppsPolicyContext';
 import { selectToolCallUIResources } from '~/utils/mcpApps';
 import ActivityPhaseGroup from './ActivityPhaseGroup';
 import { CodePreviewContext } from './codePreview';
+import Footnotes from '~/components/Web/Footnotes';
 import EditContentParts from './EditContentParts';
 import { EmptyText, AgentUpdate } from './Parts';
 import ApprovalProvider from './ApprovalContext';
@@ -1755,6 +1756,7 @@ const ContentParts = memo(function ContentParts(props: ContentPartsProps) {
                 )}
               </SubagentAttachmentsContext.Provider>
             </CodePreviewContext.Provider>
+            {!props.edit && <Footnotes results={props.searchResults} />}
           </ToolDisclosureContext.Provider>
         </ReasoningDisclosureContext.Provider>
       </MediaContext.Provider>

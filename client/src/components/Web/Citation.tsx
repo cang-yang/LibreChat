@@ -6,6 +6,8 @@ import type { CitationProps } from './types';
 import { SourceHovercard, FaviconImage, getCleanDomain } from '~/components/Web/SourceHovercard';
 import FilePreviewDialog from '~/components/Chat/Messages/Content/FilePreviewDialog';
 import { CitationContext, useCitation, useCompositeCitations } from './Context';
+import { useSearchContext } from '~/Providers';
+import { numberSources } from './numbering';
 import { useLocalize } from '~/hooks';
 
 interface FileCitationMetadata {
@@ -65,6 +67,7 @@ export function CompositeCitation(props: CompositeCitationProps) {
   const [currentPage, setCurrentPage] = useState(0);
   const [showPreview, setShowPreview] = useState(false);
   const sources = useCompositeCitations(citations || []);
+  const numbered = numberSources(useSearchContext().searchResults);
 
   if (!sources || sources.length === 0) {
     return null;
@@ -118,6 +121,13 @@ export function CompositeCitation(props: CompositeCitationProps) {
   return (
     <>
       <SourceHovercard
+        numbers={
+          sources.every(
+            (s) => numbered.has(s.link) && ['search', 'ref', 'news'].includes(s.refType),
+          )
+            ? sources.map((s) => numbered.get(s.link)!.number)
+            : undefined
+        }
         source={toSourceData(currentSource)}
         label={getCitationLabel()}
         onMouseEnter={() => setHoveredCitationId(citationId || null)}
@@ -301,6 +311,7 @@ interface CitationComponentProps {
 
 export function Citation(props: CitationComponentProps) {
   const localize = useLocalize();
+  const numbered = numberSources(useSearchContext().searchResults);
   const { citation, citationId } = props.node?.properties ?? {};
   const { setHoveredCitationId } = useContext(CitationContext);
   const refData = useCitation({
@@ -341,6 +352,14 @@ export function Citation(props: CitationComponentProps) {
   return (
     <>
       <SourceHovercard
+        numbers={
+          refData.link &&
+          citation &&
+          ['search', 'ref', 'news'].includes(citation.refType) &&
+          numbered.has(refData.link)
+            ? [numbered.get(refData.link)!.number]
+            : undefined
+        }
         source={toSourceData(refData)}
         label={getCitationLabel()}
         onMouseEnter={() => setHoveredCitationId(citationId || null)}

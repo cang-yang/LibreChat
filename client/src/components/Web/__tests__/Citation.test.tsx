@@ -222,7 +222,7 @@ describe('Citation', () => {
     expect(previous).toBeDisabled();
   });
 
-  it('keeps standalone web citations as links', () => {
+  it('opens numbered web citations before navigating to the source', async () => {
     const searchResults = {
       '0': {
         organic: [
@@ -250,7 +250,10 @@ describe('Citation', () => {
       searchResults as any,
     );
 
-    expect(screen.getByRole('link', { name: 'example.com' })).toHaveAttribute(
+    const button = screen.getByRole('button', { name: 'More details about example.com' });
+    expect(button).toHaveTextContent('[1]');
+    fireEvent.click(button);
+    expect(await screen.findByRole('link', { name: 'Example' })).toHaveAttribute(
       'href',
       'https://example.com',
     );

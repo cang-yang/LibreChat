@@ -16,6 +16,7 @@ export interface SourceData {
 }
 
 interface SourceHovercardProps {
+  numbers?: number[];
   source: SourceData;
   label: string;
   onMouseEnter?: () => void;
@@ -122,6 +123,7 @@ function FileHovercardContent({
 }
 
 export function SourceHovercard({
+  numbers,
   source,
   label,
   onMouseEnter,
@@ -149,39 +151,59 @@ export function SourceHovercard({
     <span className="relative ms-0.5 inline-block">
       <Ariakit.HovercardProvider store={hovercard}>
         <span className="flex items-center">
-          <Ariakit.HovercardAnchor
-            render={
-              isFile ? (
-                <button
-                  onClick={handleFileClick}
-                  className="border-border-heavy bg-surface-secondary text-text-primary hover:bg-surface-hover ms-1 inline-flex h-5 max-w-36 items-center gap-1 overflow-hidden rounded-xl border px-2 text-xs font-medium text-ellipsis whitespace-nowrap no-underline transition-colors"
-                  onMouseEnter={onMouseEnter}
-                  onMouseLeave={onMouseLeave}
-                  title={
-                    isLocalFile ? localize('com_sources_download_local_unavailable') : undefined
-                  }
-                >
-                  <FileText className="text-text-secondary size-2.5 shrink-0" aria-hidden="true" />
-                  {label}
-                </button>
-              ) : (
-                <a
-                  href={source.link}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="border-border-heavy bg-surface-secondary hover:bg-surface-hover ms-1 inline-block h-5 max-w-36 cursor-pointer items-center overflow-hidden rounded-xl border px-2 text-xs font-medium text-ellipsis whitespace-nowrap no-underline transition-colors"
-                  onMouseEnter={onMouseEnter}
-                  onMouseLeave={onMouseLeave}
-                >
-                  {label}
-                </a>
-              )
-            }
-          />
-          <Ariakit.HovercardDisclosure className="text-text-primary focus:ring-text-primary ms-0.5 rounded-full focus:ring-2 focus:outline-hidden">
-            <VisuallyHidden>{localize('com_citation_more_details', { label })}</VisuallyHidden>
-            <ChevronDown className="icon-sm" aria-hidden="true" />
-          </Ariakit.HovercardDisclosure>
+          {numbers?.length ? (
+            <Ariakit.HovercardAnchor
+              render={<button type="button" />}
+              aria-label={localize('com_citation_more_details', { label })}
+              aria-haspopup="dialog"
+              onClick={() => hovercard.show()}
+              onFocus={() => hovercard.show()}
+              onMouseEnter={onMouseEnter}
+              onMouseLeave={onMouseLeave}
+              className="text-text-secondary hover:text-text-primary focus-visible:ring-text-primary inline-flex min-h-6 min-w-6 items-center justify-center rounded px-0.5 align-super text-xs font-medium tabular-nums focus-visible:ring-2"
+            >
+              [{numbers.join(', ')}]
+            </Ariakit.HovercardAnchor>
+          ) : (
+            <>
+              <Ariakit.HovercardAnchor
+                render={
+                  isFile ? (
+                    <button
+                      onClick={handleFileClick}
+                      className="border-border-heavy bg-surface-secondary text-text-primary hover:bg-surface-hover ms-1 inline-flex h-5 max-w-36 items-center gap-1 overflow-hidden rounded-xl border px-2 text-xs font-medium text-ellipsis whitespace-nowrap no-underline transition-colors"
+                      onMouseEnter={onMouseEnter}
+                      onMouseLeave={onMouseLeave}
+                      title={
+                        isLocalFile ? localize('com_sources_download_local_unavailable') : undefined
+                      }
+                    >
+                      <FileText
+                        className="text-text-secondary size-2.5 shrink-0"
+                        aria-hidden="true"
+                      />
+                      {label}
+                    </button>
+                  ) : (
+                    <a
+                      href={source.link}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="border-border-heavy bg-surface-secondary hover:bg-surface-hover ms-1 inline-block h-5 max-w-36 cursor-pointer items-center overflow-hidden rounded-xl border px-2 text-xs font-medium text-ellipsis whitespace-nowrap no-underline transition-colors"
+                      onMouseEnter={onMouseEnter}
+                      onMouseLeave={onMouseLeave}
+                    >
+                      {label}
+                    </a>
+                  )
+                }
+              />
+              <Ariakit.HovercardDisclosure className="text-text-primary focus:ring-text-primary ms-0.5 rounded-full focus:ring-2 focus:outline-hidden">
+                <VisuallyHidden>{localize('com_citation_more_details', { label })}</VisuallyHidden>
+                <ChevronDown className="icon-sm" aria-hidden="true" />
+              </Ariakit.HovercardDisclosure>
+            </>
+          )}
 
           <Ariakit.Hovercard
             gutter={16}

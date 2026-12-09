@@ -188,6 +188,14 @@
       "count": 1
     }
   },
+  "client/src/components/Chat/Messages/Content/Parts/OpenAIImageGen/Waiting.tsx": {
+    "shadcn/no-inline-styles": {
+      "count": 1
+    },
+    "shadcn/no-raw-colors": {
+      "count": 1
+    }
+  },
   "client/src/components/Chat/Messages/Content/Parts/MemoryCall.tsx": {
     "shadcn/no-inline-styles": {
       "count": 1

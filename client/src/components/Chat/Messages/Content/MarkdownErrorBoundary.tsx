@@ -21,6 +21,7 @@ import {
   blockquote,
 } from './MarkdownComponents';
 import { MESSAGE_HIGHLIGHT, getLoadedRehypeModules } from './rehype';
+import remarkCjkFriendly from '~/utils/remarkCjkFriendly';
 import { reportBoundaryError } from '~/lib/rum/logs';
 import { CodeBlockProvider } from '~/Providers';
 import { remarkApproxTilde } from '~/utils';
@@ -78,6 +79,7 @@ class MarkdownErrorBoundary extends React.Component<
               /** @ts-ignore */
               supersub,
               remarkGfm,
+              remarkCjkFriendly,
             ]}
             /** @ts-ignore */
             rehypePlugins={rehypePlugins}

@@ -94,6 +94,7 @@ ARG BUILD_DATE=
 ENV BUILD_COMMIT=${BUILD_COMMIT}
 ENV BUILD_BRANCH=${BUILD_BRANCH}
 ENV BUILD_DATE=${BUILD_DATE}
+ENV LC_CHAT_INSTRUCTIONS="Take pride in your work and give it your best. Your commitment to excellence sets you apart."
 
 # Node API setup
 EXPOSE 3080

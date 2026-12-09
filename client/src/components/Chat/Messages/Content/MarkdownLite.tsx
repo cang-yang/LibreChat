@@ -24,6 +24,7 @@ import {
 import { CodeBlockProvider, ArtifactProvider } from '~/Providers';
 import { toRehypePlugins, useRehypeModules } from './rehype';
 import MarkdownErrorBoundary from './MarkdownErrorBoundary';
+import remarkCjkFriendly from '~/utils/remarkCjkFriendly';
 import { remarkApproxTilde } from '~/utils';
 
 const MarkdownLite = memo(
@@ -40,6 +41,7 @@ const MarkdownLite = memo(
                 /** @ts-ignore */
                 supersub,
                 remarkGfm,
+                remarkCjkFriendly,
                 [remarkMath, { singleDollarTextMath: false }],
               ]}
               /** @ts-ignore */

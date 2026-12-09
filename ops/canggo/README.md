@@ -26,3 +26,8 @@ in `/opt/librechat`, validate with `docker compose config --quiet`, then run
 `librechat.example.yaml` is sanitized documentation rather than a replacement
 for the live file. The optional Python sandbox and thumbnail cache are separate
 services; application releases never restart or overwrite them.
+
+The release image supplies the unmodified EmotionPrompt EP10 as
+`LC_CHAT_INSTRUCTIONS` for the primary chat model. Override it with
+`endpoints.agents.chatInstructions` in `librechat.yaml`; an empty string
+turns it off. Existing agent, project and tool instructions remain in place.

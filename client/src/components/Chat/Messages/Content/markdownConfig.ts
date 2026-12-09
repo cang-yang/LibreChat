@@ -29,6 +29,7 @@ import {
 import { Citation, CompositeCitation, HighlightedText } from '~/components/Web/Citation';
 import { Artifact, artifactPlugin } from '~/components/Artifacts/Artifact';
 import { remarkApproxTilde, remarkSingleDollarMath } from '~/utils';
+import remarkCjkFriendly from '~/utils/remarkCjkFriendly';
 import { unicodeCitation } from '~/components/Web';
 import { toRehypePlugins } from './rehype';
 
@@ -54,6 +55,7 @@ export const getRemarkPlugins = (latexParsing = true): PluggableList => [
   remarkApproxTilde,
   supersub,
   remarkGfm,
+  remarkCjkFriendly,
   remarkDirective,
   artifactPlugin,
   [remarkMath, { singleDollarTextMath: false }],

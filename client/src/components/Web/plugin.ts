@@ -96,6 +96,40 @@ function findNextMatch(
   return { type: matchType, match: nextMatch, index: typeIndex };
 }
 
+function webRefs(node?: CitationNode) {
+  const props = node?.data?.hProperties;
+  const refs = props?.citations ?? (props?.citation ? [props.citation] : []);
+  return refs.length && refs.every((ref) => ['ref', 'news', 'search'].includes(ref.refType))
+    ? refs
+    : undefined;
+}
+
+function groupNeighbors(segments: CitationNode[]) {
+  const grouped: CitationNode[] = [];
+  for (const segment of segments) {
+    const last = grouped.at(-1);
+    const gap = last?.type === 'text' && /^[ \t]*$/.test(last.value ?? '') ? 1 : 0;
+    const previous = grouped.at(-1 - gap);
+    const left = webRefs(previous);
+    const right = webRefs(segment);
+    if (!left || !right) {
+      grouped.push(segment);
+      continue;
+    }
+    grouped.splice(grouped.length - gap - 1, gap + 1, {
+      type: 'composite-citation',
+      data: {
+        hName: 'composite-citation',
+        hProperties: {
+          citationId: previous?.data?.hProperties?.citationId,
+          citations: [...left, ...right],
+        },
+      },
+    });
+  }
+  return grouped;
+}
+
 function processTree(tree: Node) {
   visit(tree, 'text', (node, index, parent) => {
     const textNode = node as CitationNode;
@@ -251,8 +285,9 @@ function processTree(tree: Node) {
 
     // Replace the original node with our segments or clean up the original
     if (segments.length > 0 && index !== undefined) {
-      parentNode.children?.splice(index, 1, ...segments);
-      return index + segments.length;
+      const grouped = segments.length > 1 ? groupNeighbors(segments) : segments;
+      parentNode.children?.splice(index, 1, ...grouped);
+      return index + grouped.length;
     } else if (textNode.value !== textNode.value.replace(CLEANUP_REGEX, '')) {
       // If we didn't create segments but there are markers to clean up
       textNode.value = textNode.value.replace(CLEANUP_REGEX, '');
