@@ -9,30 +9,11 @@ jest.mock('axios');
 jest.mock('openai');
 jest.mock('@librechat/data-schemas', () => ({
   logger: {
+    info: jest.fn(),
     warn: jest.fn(),
     error: jest.fn(),
     debug: jest.fn(),
   },
-}));
-
-jest.mock('@librechat/api', () => ({
-  formatToolError: jest.requireActual('@librechat/api').formatToolError,
-  logAxiosError: jest.fn(),
-  oaiToolkit: {
-    image_gen_oai: {
-      name: 'image_gen_oai',
-      description: 'Generate an image',
-      schema: {},
-    },
-    image_edit_oai: {
-      name: 'image_edit_oai',
-      description: 'Edit an image',
-      schema: {},
-    },
-  },
-  extractBaseURL: jest.fn((url) => url),
-  getProxyDispatcher: jest.fn(() => undefined),
-  applyAxiosProxyConfig: jest.fn(),
 }));
 
 jest.mock('~/server/services/Files/strategies', () => ({
@@ -54,6 +35,8 @@ describe('OpenAIImageTools - IMAGE_GEN_OAI_MODEL environment variable', () => {
     delete process.env.IMAGE_GEN_OAI_MODEL;
     delete process.env.IMAGE_GEN_OAI_BASEURL;
     delete process.env.IMAGE_GEN_OAI_AZURE_API_VERSION;
+    delete process.env.LC_CODEX_IMAGE_BASE_URL;
+    delete process.env.PROXY;
 
     axios.post.mockResolvedValue({
       data: { data: [{ b64_json: 'base64-encoded-image-data' }] },
@@ -329,7 +312,6 @@ describe('OpenAIImageTools - IMAGE_GEN_OAI_MODEL environment variable', () => {
 
 describe('OpenAIImageTools - approved error text', () => {
   const { logger } = require('@librechat/data-schemas');
-  const { logAxiosError } = require('@librechat/api');
   const SECRET = 'PRIVATE-PROVIDER-DETAIL';
   const FALLBACK = 'Error: The tool request failed.';
   let originalEnv;
@@ -363,7 +345,7 @@ describe('OpenAIImageTools - approved error text', () => {
 
   /** True when any logged argument, including an error message, carries the text. */
   const logged = (text) =>
-    [logger.warn, logger.error, logger.debug, logAxiosError]
+    [logger.info, logger.warn, logger.error, logger.debug]
       .flatMap((method) => method.mock.calls.flat())
       .some((arg) => `${arg instanceof Error ? arg.message : JSON.stringify(arg)}`.includes(text));
 
@@ -373,6 +355,8 @@ describe('OpenAIImageTools - approved error text', () => {
     process.env.IMAGE_GEN_OAI_API_KEY = 'test-api-key';
     delete process.env.IMAGE_GEN_OAI_BASEURL;
     delete process.env.IMAGE_GEN_OAI_AZURE_API_VERSION;
+    delete process.env.LC_CODEX_IMAGE_BASE_URL;
+    delete process.env.PROXY;
     getStrategyFunctions.mockReturnValue({
       getDownloadStream: jest.fn(async () => Readable.from([Buffer.from('image-data')])),
     });

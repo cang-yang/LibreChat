@@ -66,6 +66,10 @@ RUN \
     NODE_OPTIONS="--max-old-space-size=${NODE_MAX_OLD_SPACE_SIZE}" npm run frontend && \
     node --test ops/canggo/test-codex-image-repair.cjs && \
     node ops/canggo/test-search-upgrade.cjs && \
+    (cd api && ../node_modules/.bin/jest --runInBand --runTestsByPath \
+      app/clients/tools/structured/specs/imageTools-agent.spec.js \
+      app/clients/tools/structured/specs/GeminiImageGen.spec.js \
+      test/app/clients/tools/structured/OpenAIImageTools.test.js) && \
     (cd packages/api && ../../node_modules/.bin/jest --runInBand --runTestsByPath \
       src/agents/validationFeedback.spec.ts src/tools/toolkits/oai.spec.ts && \
       ../../node_modules/.bin/jest --runInBand --runTestsByPath src/agents/__tests__/initialize.test.ts \
