@@ -29,6 +29,7 @@ import useLazyCollapseBody from '../../react/parts/useLazyCollapseBody';
 import { getActivityLabelText } from '../../core/parts/activityLabels';
 import { MessageSurfaceContext } from '../../react/messages/surface';
 import useThrottledValue from '../../react/parts/useThrottledValue';
+import ResearchContinuation from './ResearchContinuation';
 import PhaseMarker, { PhaseGlyph } from './phase/Marker';
 import { mapAttachments } from '../../core/attachments';
 import { useMessagePartsHost } from '../../react/host';
@@ -260,6 +261,11 @@ function LivePhaseHeader({
 }
 
 export interface ActivityPhaseGroupProps {
+  research?: 'live' | 'settled';
+  milestone?: ReactNode;
+  continuation?: StoredContentPart[];
+  continuationStart?: number;
+  continuationAttachments?: TAttachment[];
   labelPart: ActivityPhasePart;
   children: ReactNode;
   hasContent: boolean;
@@ -285,6 +291,11 @@ export interface ActivityPhaseGroupProps {
 }
 
 export default function ActivityPhaseGroup({
+  research,
+  milestone,
+  continuation,
+  continuationStart,
+  continuationAttachments,
   labelPart,
   children,
   hasContent,
@@ -299,7 +310,9 @@ export default function ActivityPhaseGroup({
 }: ActivityPhaseGroupProps): React.JSX.Element {
   const messageSurface = useContext(MessageSurfaceContext);
   const isLive = liveParts != null;
-  const label = getActivityLabelText(labelPart);
+  const localize = useLocalize();
+  const searchLabel = research === 'live' ? 'com_ui_web_searching' : 'com_ui_web_search_details';
+  const label = getActivityLabelText(labelPart) || (research ? localize(searchLabel) : '');
   /** Only a phase in which every call failed reads as failed in its header.
    *  A partial phase contains a mixture of outcomes; the count beside it and the failed
    *  rows inside say what went wrong without restyling the title. */
@@ -472,13 +485,14 @@ export default function ActivityPhaseGroup({
    *  right for the streaming-markdown cursor, wrong here — so `after:!static`
    *  puts that one pseudo-element back in flow for the slot to center; the
    *  `!` is what outranks the dot rule's three-class selector. */
-  const cursor = showCursor ? (
-    <div className={TOOL_ROW_CLASSES} data-testid="activity-phase-cursor">
-      <span className={cn(ROW_GLYPH_SLOT, 'submitting')} aria-hidden="true">
-        <span className="result-thinking block after:!static" />
-      </span>
-    </div>
-  ) : null;
+  const cursor =
+    showCursor && !continuation?.length ? (
+      <div className={TOOL_ROW_CLASSES} data-testid="activity-phase-cursor">
+        <span className={cn(ROW_GLYPH_SLOT, 'submitting')} aria-hidden="true">
+          <span className="result-thinking block after:!static" />
+        </span>
+      </div>
+    ) : null;
   /** `AttachmentGroup` drops `web_search` attachments, and the nested segment
    *  renders with `hideAttachments` so its own `WebSearch` row stands down
    *  for this hoist — so without `SearchVerticals` here a phase containing a
@@ -649,6 +663,14 @@ export default function ActivityPhaseGroup({
   return (
     <>
       {group}
+      {research === 'live' && !isExpanded && milestone}
+      {research === 'live' && !isExpanded && !!continuation?.length && (
+        <ResearchContinuation
+          key={`${continuationStart}:${continuation[0].type}`}
+          parts={continuation}
+          attachments={continuationAttachments}
+        />
+      )}
       {media}
       {cursor}
     </>

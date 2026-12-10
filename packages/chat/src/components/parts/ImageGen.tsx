@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import Waiting from './Waiting';
 import { useLocalize } from '@librechat/client';
 import type {
   TAttachment,
@@ -18,6 +17,7 @@ import { isError } from '../../core/parts/output';
 import ImageGenText from './ImageGenText';
 import { ROW_GLYPH_SLOT } from './rows';
 import ToolIcon from './ToolIcon';
+import Waiting from './Waiting';
 import Image from './Image';
 
 function computeCancelled(
@@ -273,10 +273,7 @@ export default function ImageGen({
         <div className="relative mb-2 flex w-full justify-start">
           <div ref={containerRef} className="w-full max-w-lg">
             {dimensions.width !== 'auto' && progress < 1 && (
-              <Waiting
-                width={dimensions.width}
-                height={dimensions.height}
-              />
+              <Waiting width={dimensions.width} height={dimensions.height} />
             )}
             {filepath && (
               <Image

@@ -171,8 +171,7 @@ const imageGenOaiJsonSchema: ExtendedJsonSchema = {
       enum: codexImageRoute ? ['auto', 'opaque'] : ['transparent', 'opaque', 'auto'],
       description: codexImageRoute
         ? 'Optional; omit for auto. Only auto and opaque are supported. Transparent output is unavailable.'
-        :
-        'Sets transparency for the background. Must be one of transparent, opaque or auto (default). When transparent, the output format should be png or webp.',
+        : 'Sets transparency for the background. Must be one of transparent, opaque or auto (default). When transparent, the output format should be png or webp.',
     },
     quality: imageQualitySchema,
     size: {

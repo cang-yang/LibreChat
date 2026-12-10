@@ -4,8 +4,8 @@ import { useSubagentAttachmentCallsQueries } from '~/data-provider';
 import { useMCPAppsPolicy } from '~/Providers/MCPAppsPolicyContext';
 import { MCPAppViews } from '~/components/MCPUIResource';
 import WorkspaceChanges from './Parts/WorkspaceChanges';
-import EditContentParts from './EditContentParts';
 import Footnotes from '~/components/Web/Footnotes';
+import EditContentParts from './EditContentParts';
 import Sources from '~/components/Web/Sources';
 import { useColumnBranch } from './branch';
 import { renderers } from './Part';
@@ -30,8 +30,10 @@ export const contentSlots: ContentPartsSlots = {
 
 /** The package's renderer with this app's slots, for the surfaces that draw it directly. */
 export default function ContentParts(props: Omit<ContentPartsProps, 'slots'>) {
-  return <>
-    <ChatContentParts {...props} slots={contentSlots} />
-    {!props.isCreatedByUser && !props.edit && <Footnotes results={props.searchResults} />}
-  </>;
+  return (
+    <>
+      <ChatContentParts {...props} slots={contentSlots} />
+      {!props.isCreatedByUser && !props.edit && <Footnotes results={props.searchResults} />}
+    </>
+  );
 }

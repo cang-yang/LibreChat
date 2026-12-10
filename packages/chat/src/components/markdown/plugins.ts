@@ -1,4 +1,3 @@
-import remarkCjkFriendly from './cjk';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import supersub from 'remark-supersub';
@@ -7,6 +6,7 @@ import type { HighlightOptions, RehypeModules } from '../../react/parts/rehype';
 import { remarkSingleDollarMath } from '../../core/markdown/latex';
 import { remarkApproxTilde } from '../../core/markdown/tilde';
 import { toRehypePlugins } from '../../react/parts/rehype';
+import remarkCjkFriendly from './cjk';
 
 /** `remark-supersub` is typed against the `unified` it was published with and runs unchanged on
  *  this one, so the cast is on its type alone. */
@@ -14,7 +14,12 @@ export const remarkSupersub: Pluggable = supersub as unknown as Pluggable;
 
 /** What every surface parses with: approximate tildes kept out of subscripts, sub and
  *  superscript, and GitHub's tables, strikethrough, task lists and autolinks. */
-export const BASE_REMARK: PluggableList = [remarkApproxTilde, remarkSupersub, remarkGfm, remarkCjkFriendly];
+export const BASE_REMARK: PluggableList = [
+  remarkApproxTilde,
+  remarkSupersub,
+  remarkGfm,
+  remarkCjkFriendly,
+];
 
 /** The base plugins with math in its unambiguous delimiters: `$$`, `\(...\)` and `\[...\]`. */
 export const MATH_REMARK: PluggableList = [

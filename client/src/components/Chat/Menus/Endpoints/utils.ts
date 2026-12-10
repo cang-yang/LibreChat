@@ -163,7 +163,9 @@ export function shouldRenderEndpointOption(endpoint: {
   hasModels?: boolean;
   modelMenuEmpty?: boolean;
 }): boolean {
-  return !endpoint.modelMenuEmpty && (!isAgentsEndpoint(endpoint.value) || endpoint.hasModels === true);
+  return (
+    !endpoint.modelMenuEmpty && (!isAgentsEndpoint(endpoint.value) || endpoint.hasModels === true)
+  );
 }
 
 export function filterModels(

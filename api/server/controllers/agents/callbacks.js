@@ -924,7 +924,10 @@ function createToolEndCallback({
     }
 
     const persistedImage = output.artifact.persistedCodexImage;
-    if ((output.name === 'image_gen_oai' || output.name === 'image_edit_oai') && persistedImage?.file_id) {
+    if (
+      (output.name === 'image_gen_oai' || output.name === 'image_edit_oai') &&
+      persistedImage?.file_id
+    ) {
       const attachment = {
         ...persistedImage,
         messageId: metadata.run_id,
@@ -1321,7 +1324,10 @@ function createResponsesToolEndCallback({
     }
 
     const persistedImage = output.artifact.persistedCodexImage;
-    if ((output.name === 'image_gen_oai' || output.name === 'image_edit_oai') && persistedImage?.file_id) {
+    if (
+      (output.name === 'image_gen_oai' || output.name === 'image_edit_oai') &&
+      persistedImage?.file_id
+    ) {
       const attachment = {
         ...persistedImage,
         messageId: metadata.run_id,
@@ -1330,15 +1336,20 @@ function createResponsesToolEndCallback({
       };
       artifactPromises.push(Promise.resolve(attachment));
       if (res.headersSent && !res.writableEnded) {
-        writeResponsesAttachment(res, tracker, {
-          file_id: attachment.file_id,
-          filename: attachment.filename,
-          type: attachment.type,
-          url: attachment.filepath,
-          width: attachment.width,
-          height: attachment.height,
-          tool_call_id: output.tool_call_id,
-        }, metadata);
+        writeResponsesAttachment(
+          res,
+          tracker,
+          {
+            file_id: attachment.file_id,
+            filename: attachment.filename,
+            type: attachment.type,
+            url: attachment.filepath,
+            width: attachment.width,
+            height: attachment.height,
+            tool_call_id: output.tool_call_id,
+          },
+          metadata,
+        );
       }
       return;
     }

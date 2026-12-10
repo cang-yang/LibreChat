@@ -40,8 +40,8 @@ export function buildImageToolContext({
     return '';
   }
   if (toolName === 'image_edit_oai' && isCodexImageRoute()) {
-    const refs = imageFiles.map(({ file_id }, index) =>
-      `${index + 1}. ${imageReferenceLabel(file_id)} (file ID: ${file_id})`,
+    const refs = imageFiles.map(
+      ({ file_id }, index) => `${index + 1}. ${imageReferenceLabel(file_id)} (file ID: ${file_id})`,
     );
     return `Available reference images for image_edit_oai, current resources first, then earlier turns from newest to oldest:\n${refs.join('\n')}\nUse these exact labels or IDs in image_ids. Use the edit tool when referring to an existing image. If the intended image is ambiguous, ask which one, not for another upload.`;
   }

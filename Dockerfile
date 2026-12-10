@@ -77,7 +77,10 @@ RUN \
     (cd packages/chat && ../../node_modules/.bin/jest --runInBand --runTestsByPath \
       src/components/parts/__tests__/ImageGen.spec.tsx src/components/parts/__tests__/ImageGen.states.spec.tsx) && \
     (cd client && ../node_modules/.bin/jest --runInBand --runTestsByPath \
-      src/components/Web/__tests__/reading.test.tsx src/hooks/Endpoint/modelMenu.test.ts) && \
+      src/components/Web/__tests__/reading.test.tsx src/hooks/Endpoint/modelMenu.test.ts && \
+      ../node_modules/.bin/jest --runInBand --runTestsByPath \
+      src/components/Chat/Messages/Content/__tests__/ContentParts.integration.test.tsx \
+      -t 'shows public milestones|keeps read previews') && \
     npm prune --omit=dev --no-audit --no-fund && \
     npm cache clean --force
 

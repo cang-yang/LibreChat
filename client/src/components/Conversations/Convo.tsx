@@ -465,7 +465,11 @@ function Conversation({
           isSharedBadgeVisible={isSharedBadgeVisible}
           isUnseen={isUnseen}
           isGenerating={isGenerating}
-          title={title === 'New Chat' && !conversation.titleSetByUser ? localize('com_ui_new_chat') : title}
+          title={
+            title === 'New Chat' && !conversation.titleSetByUser
+              ? localize('com_ui_new_chat')
+              : title
+          }
           meta={
             workspace ? (
               <time dateTime={conversation.updatedAt}>

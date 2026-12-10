@@ -25,7 +25,9 @@ it('declares only the background values accepted by the configured image connect
       process.env.IMAGE_GEN_OAI_BASEURL = url;
       jest.isolateModules(() => {
         const { oaiToolkit: toolkit } = jest.requireActual<typeof import('./oai')>('./oai');
-        expect(toolkit.image_gen_oai.schema.properties?.background?.enum?.includes('transparent')).toBe(transparent);
+        expect(
+          toolkit.image_gen_oai.schema.properties?.background?.enum?.includes('transparent'),
+        ).toBe(transparent);
       });
     }
   } finally {

@@ -20,7 +20,8 @@ const buildOptions = (req, endpoint, parsedBody, endpointType) => {
     agent_id: isAgentsEndpoint(endpoint) ? agent_id : Constants.EPHEMERAL_AGENT_ID,
     endpoint,
     model_parameters,
-  }).then((agent) => {
+  })
+    .then((agent) => {
       if (
         agent &&
         endpoint === process.env.LC_CODEX_IMAGE_CHAT_ENDPOINT &&
@@ -30,10 +31,14 @@ const buildOptions = (req, endpoint, parsedBody, endpointType) => {
         agent.tools = [...new Set([...(agent.tools ?? []), 'image_gen_oai'])];
       }
       return agent;
-    }).catch((error) => {
-    logger.error(`[/agents/:${agent_id}] Error retrieving agent during build options step`, error);
-    return undefined;
-  });
+    })
+    .catch((error) => {
+      logger.error(
+        `[/agents/:${agent_id}] Error retrieving agent during build options step`,
+        error,
+      );
+      return undefined;
+    });
 
   /** @type {import('librechat-data-provider').TConversation | undefined} */
   const addedConvo = req.body?.addedConvo;

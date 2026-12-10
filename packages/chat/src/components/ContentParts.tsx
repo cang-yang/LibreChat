@@ -236,6 +236,10 @@ const awaitsReader = (segment: PhaseSegment, showThinking: boolean): boolean => 
 };
 
 type PhaseCardProps = {
+  research?: 'live' | 'settled';
+  milestone?: ReactNode;
+  continuation?: StoredContentPart[];
+  continuationStart?: number;
   segment: PhaseSegment;
   /** The card's render identity; see `stableCardKey`. */
   cardKey: string;
@@ -250,12 +254,21 @@ type PhaseCardProps = {
   cursorOwnedElsewhere: boolean;
 };
 
+function ownsReadPreview(part: StoredContentPart | undefined): boolean {
+  const call = part?.type === ContentTypes.TOOL_CALL ? part[ContentTypes.TOOL_CALL] : undefined;
+  return call != null && 'name' in call && call.name === 'read_file';
+}
+
 /**
  * One activity phase: its card, and the body of the span it folds. Memoized, and given only
  * values a streamed update leaves alone once the phase has settled, so the phases a long run has
  * already finished cost nothing while its tail streams.
  */
 const PhaseCard = memo(function PhaseCard({
+  research,
+  milestone,
+  continuation,
+  continuationStart,
   segment,
   cardKey,
   nested,
@@ -291,7 +304,11 @@ const PhaseCard = memo(function PhaseCard({
    *  agent runs that produce files are the ones with the longest
    *  lists to fold. */
   const attachments = useMemo(
-    () => collectPartAttachments(content, attachmentsFor),
+    () =>
+      collectPartAttachments(
+        content.filter((p) => !ownsReadPreview(p)),
+        attachmentsFor,
+      ),
     [content, attachmentsFor],
   );
   const soleTool = useMemo(
@@ -304,6 +321,13 @@ const PhaseCard = memo(function PhaseCard({
     !content.some((part) => part?.type === ContentTypes.TOOL_CALL);
   return (
     <ActivityPhaseGroup
+      research={research}
+      milestone={milestone}
+      continuation={continuation}
+      continuationStart={continuationStart}
+      continuationAttachments={
+        continuation?.length ? collectPartAttachments(continuation, attachmentsFor) : undefined
+      }
       labelPart={segment.labelPart}
       hasContent={segment.hasContent}
       attachments={attachments}
@@ -516,7 +540,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
       const call = part[ContentTypes.TOOL_CALL];
       const name = call != null && 'name' in call ? call.name : '';
       // Image-generation tools own a specialized preview with generation details.
-      if (imageGenTools.has(name) || AGENT_STYLE_TOOLS.has(name)) {
+      if (ownsReadPreview(part) || imageGenTools.has(name) || AGENT_STYLE_TOOLS.has(name)) {
         continue;
       }
       const files = collectPartAttachments([part], attachmentsForPart)?.filter(
@@ -887,6 +911,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
          *  reads them for the sites a web search visited. */
         const seenAttachments = new Set<TAttachment>();
         for (const { part } of group.parts) {
+          if (ownsReadPreview(part)) continue;
           for (const attachment of attachmentsForPart(part) ?? []) {
             seenAttachments.add(attachment);
           }
@@ -1201,7 +1226,7 @@ const ContentPartsBody = memo(function ContentPartsBody({
        *  see reasoning as it streams. A collapsed live row would unmount
        *  it, so a reasoning-bearing span stays unfolded for them — the
        *  same exception `ToolCallGroup` makes to its auto-collapse. */
-      if (synthesized && awaitsReader(segment, showThinking)) {
+      if (synthesized && awaitsReader(segment, !segment.research && showThinking)) {
         return [
           renderSegment(
             segment.content,
@@ -1212,9 +1237,28 @@ const ContentPartsBody = memo(function ContentPartsBody({
           ...renderFiles(segment.content),
         ];
       }
-      const researchState = researching ? '-live' : '-settled';
+      const researchState = researching ? 'live' : 'settled';
+      const tail: StoredContentPart[] = [];
+      let tailStart = -1;
+      for (let i = segment.content.length - 1; note >= 0 && i > note; i--) {
+        const part = segment.content[i];
+        if (part?.type === ContentTypes.THINK && tail.length) break;
+        if (part?.type !== ContentTypes.THINK && part?.type !== ContentTypes.TOOL_CALL) continue;
+        tail.unshift(part);
+        tailStart = absoluteIndexAt(segment.contentIndices[i]);
+        if (part.type === ContentTypes.THINK) break;
+      }
+      const milestone = segment.content[note];
       return [
         <PhaseCard
+          research={segment.research ? researchState : undefined}
+          milestone={
+            milestone
+              ? renderPart(milestone, absoluteIndexAt(segment.contentIndices[note]), false)
+              : undefined
+          }
+          continuation={tail}
+          continuationStart={tailStart}
           key={`activity-phase-${cardKey}${segment.research ? researchState : ''}`}
           segment={segment}
           cardKey={cardKey}
@@ -1249,16 +1293,6 @@ const ContentPartsBody = memo(function ContentPartsBody({
                 absoluteIndexAt(segment.labelIndex) === lastContentIdx
           }
         />,
-        ...(note >= 0
-          ? [
-              renderSegment(
-                segment.content.slice(note),
-                absoluteIndexAt(segment.contentIndices[note]),
-                segment.contentIndices.slice(note).map(absoluteIndexAt),
-                `research-note-${cardKey}`,
-              ),
-            ]
-          : []),
         ...renderFiles(segment.content),
       ];
     });

@@ -38,8 +38,12 @@ describe('toolValidationFeedback', () => {
   it('explains unsupported image backgrounds before execution without echoing the prompt', async () => {
     const execute = jest.fn();
     const image = tool(execute, {
-      name: 'image_gen_oai', description: 'Generate',
-      schema: { type: 'object', properties: { background: { type: 'string', enum: ['auto', 'opaque'] } } },
+      name: 'image_gen_oai',
+      description: 'Generate',
+      schema: {
+        type: 'object',
+        properties: { background: { type: 'string', enum: ['auto', 'opaque'] } },
+      },
     });
     const input = { background: 'transparent', prompt: 'private-design' };
     const error = await image.invoke(input).catch((failure: Error) => failure);

@@ -8,8 +8,8 @@ import { cn, mapAttachments, buildAttachmentsByName, buildFilesByName } from '~/
 import { ErrorSourceProvider } from '~/components/Messages/Content/Error/source';
 import { useMessagePartsHost } from '~/Providers/MessagePartsHostContext';
 import { ErrorMessage, UnfinishedMessage } from './MessageContent';
-import Footnotes from '~/components/Web/Footnotes';
 import { MediaContext, SearchContext } from '~/Providers';
+import Footnotes from '~/components/Web/Footnotes';
 import MarkdownLite from './MarkdownLite';
 import { AgentUpdate } from './Parts';
 import Part from './Part';
