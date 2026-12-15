@@ -24,6 +24,7 @@ describe('source icons', () => {
     const [input, init] = upstream.mock.calls[0];
     const url = new URL(String(input));
     expect(url.origin).toBe('https://t3.gstatic.com');
+    expect(url.searchParams.get('fallback_opts')).toBe('TYPE,SIZE,URL');
     expect(url.searchParams.get('url')).toBe('https://github.com');
     expect(init?.headers).toBeUndefined();
     expect(init?.redirect).toBe('error');

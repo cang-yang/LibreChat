@@ -467,6 +467,17 @@ const loadTools = async ({
         );
         return createSearchTool({
           ...result.authResult,
+          ...(result.authResult.searxngInstanceUrl === 'http://lc-discovery:8090' &&
+          result.authResult.rerankerType === 'none'
+            ? {
+                reranker: require('./searchPassages'),
+                topResults: 3,
+                chunkSize: 480,
+                chunkOverlap: 60,
+                mainExpandBy: 150,
+                separatorExpandBy: 60,
+              }
+            : {}),
           searxngSearchOptions: {
             ...result.authResult.searxngSearchOptions,
             researchModel: agent?.model ?? model,

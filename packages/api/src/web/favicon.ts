@@ -41,6 +41,7 @@ async function loadIcon(host: string, request: FetchIcon): Promise<Buffer | null
   url.search = new URLSearchParams({
     client: 'SOCIAL',
     type: 'FAVICON',
+    fallback_opts: 'TYPE,SIZE,URL',
     size: '32',
     url: `https://${host}`,
   }).toString();

@@ -12,6 +12,12 @@ describe('web citation previews', () => {
     expect(webSnippet('![Logo](https://example.org/logo.png)')).toBeUndefined();
   });
 
+  it('preserves values but not Markdown table separators', () => {
+    expect(webSnippet('| Company | Record |\n| --- | --- |\n| Example | 42 |')).toBe(
+      'Company Record Example 42',
+    );
+  });
+
   it('leaves plain text alone', () => {
     expect(webSnippet('A [1] < 3')).toBe('A [1] < 3');
     expect(webSnippet()).toBeUndefined();

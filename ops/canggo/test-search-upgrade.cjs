@@ -84,6 +84,14 @@ async function verifyFallback() {
 }
 
 async function main() {
+  const ranker = require('../../api/app/clients/tools/util/searchPassages');
+  const detail = '[Harbor Tools](https://example.org/registry/54)';
+  const sample = Array(26).fill('Page header').concat(detail);
+  const selected = await ranker.rerank('Harbor Tools', sample, 3);
+  assert.equal(selected[0].text, detail);
+  assert.equal(selected.length, 2);
+  const cn = await ranker.rerank('南湖图书馆', ['首页', '公告', '南湖图书馆分馆'], 1);
+  assert.equal(cn[0].text, '南湖图书馆分馆');
   await verifyFallback();
   if (!process.env.LIVE_SEARCH_TEST) return;
   let cfg;
