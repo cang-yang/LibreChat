@@ -217,6 +217,17 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['researchStatus'], 'partial')
         self.assertTrue(all('仅搜索摘要' in r['content'] for r in result['results']))
 
+    async def test_unread_snippet_is_a_lead_not_evidence(self):
+        rows = [{'url': f'https://ex{i}.org/', 'title': 'North Harbor',
+                 'content': f'North Harbor operator {name} $299'} for i, name in enumerate('ABCD')]
+        leads = g.unread_leads('North Harbor', rows, [rows[0]])
+        self.assertEqual(len(leads), 2)
+        self.assertNotIn('operator A', str(leads))
+        self.assertIn('operator B', str(leads))
+        self.assertNotIn('299', str(leads))
+        self.assertNotIn('url', leads[0])
+        self.assertEqual(g.unread_leads('different topic', rows, []), [])
+
 
 class RankChecks(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
