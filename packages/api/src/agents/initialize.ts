@@ -1,4 +1,5 @@
 import { logger } from '@librechat/data-schemas';
+import { hostedSearchAvailable } from './hostedSearch';
 import { BashExecutionToolDefinition, Providers } from '@librechat/agents';
 import {
   Tools,
@@ -1676,9 +1677,7 @@ export async function initializeAgent(
     isInitialAgent &&
     agent.provider === Providers.OPENAI &&
     effectiveToolNames.includes(Tools.web_search) &&
-    process.env.LC_NATIVE_SEARCH_MODELS?.split(',').some(
-      (route) => route.trim() === `${provider}/${agent.model}`,
-    );
+    (await hostedSearchAvailable(provider, agent.model));
 
   const options: InitializeResultBase = await getOptions({
     runtime: {
