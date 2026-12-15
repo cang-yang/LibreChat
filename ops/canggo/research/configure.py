@@ -28,10 +28,11 @@ def configure():
     if not match or not Path('research/.env').is_file():
         raise RuntimeError('Missing search config or service environment')
     web = yaml.safe_load(match[0])['webSearch']
-    if web.get('searxngInstanceUrl') not in ('http://librechat-searxng:8080', 'http://lc-discovery:8090'):
+    if web.get('searxngInstanceUrl') not in ('http://librechat-searxng:8080', 'http://lc-discovery:8090',
+                                            '${LC_RESEARCH_URL}'):
         raise RuntimeError('Unrecognized upstream, not overwriting')
-    web.update(searxngInstanceUrl='http://lc-discovery:8090', searxngApiKey='${SEARCH_SERVICE_TOKEN}',
-               scraperProvider='firecrawl', firecrawlApiUrl='http://lc-discovery:8090',
+    web.update(searxngInstanceUrl='${LC_RESEARCH_URL}', searxngApiKey='${SEARCH_SERVICE_TOKEN}',
+               scraperProvider='firecrawl', firecrawlApiUrl='${LC_RESEARCH_URL}',
                firecrawlApiKey='${SEARCH_SERVICE_TOKEN}', firecrawlVersion='v2',
                scraperTimeout=12000)
     web['allowedAddresses'] = list(dict.fromkeys(web['allowedAddresses'] + ['lc-discovery:8090']))
@@ -47,6 +48,9 @@ def configure():
         updated = updated.replace('    environment:\n', '    environment:\n'
                                   '      LC_RESEARCH_GATEWAY: "true"\n'
                                   '      LC_NATIVE_SEARCH_MODELS: "New API/gpt-6.2-sol"\n', 1)
+    if 'LC_RESEARCH_URL:' not in updated:
+        updated = updated.replace('    environment:\n', '    environment:\n'
+                                  '      LC_RESEARCH_URL: "http://lc-discovery:8090"\n', 1)
     if updated == original and new == old:
         return
     backup = Path(tempfile.mkdtemp(prefix='before-search-', dir='.'))
