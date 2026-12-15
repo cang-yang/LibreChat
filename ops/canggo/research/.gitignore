@@ -1,4 +1,5 @@
 .env
 .smoke-account
 *.log
+*.jsonl
 __pycache__/

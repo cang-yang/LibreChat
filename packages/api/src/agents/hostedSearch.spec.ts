@@ -1,4 +1,4 @@
-import { hostedSearchAvailable } from './hostedSearch';
+import { hostedSearchAvailable, noteSearchRejection } from './hostedSearch';
 
 describe('hosted search capabilities', () => {
   beforeEach(() => {
@@ -29,5 +29,15 @@ describe('hosted search capabilities', () => {
     expect(await hostedSearchAvailable('New API', 'old')).toBe(false);
     request.mockRejectedValueOnce(new Error('timeout'));
     expect(await hostedSearchAvailable('New API', 'old')).toBe(false);
+  });
+
+  it('suspends only the rejected route, not generic errors or other models', async () => {
+    const request = jest.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{"native":true}'));
+    const agent = { endpoint: 'New API', model: 'changed', model_parameters: { useResponsesApi: true } };
+    noteSearchRejection(agent, Object.assign(new Error('unsupported web_search'), { status: 400 }));
+    expect(await hostedSearchAvailable('New API', 'changed')).toBe(false);
+    expect(request).not.toHaveBeenCalled();
+    noteSearchRejection({ ...agent, model: 'other' }, Object.assign(new Error('busy'), { status: 429 }));
+    expect(await hostedSearchAvailable('New API', 'other')).toBe(true);
   });
 });

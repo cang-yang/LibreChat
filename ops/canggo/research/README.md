@@ -19,8 +19,9 @@ backup directory. To roll back the search configuration restore `librechat.yaml`
 and the API environment settings from that backup, retaining the current image
 digest if a new image has since been deployed, then recreate only `api`.
 
-`LC_NATIVE_SEARCH_MODELS` is a comma-separated list of verified endpoint/model
-pairs; empty disables provider-hosted search. `LC_RESEARCH_GATEWAY` enables the
+`LC_DISCOVERY_ENDPOINT` selects the single trusted New API endpoint using the
+same server key as this gateway. `LC_NATIVE_SEARCH_MODELS` is the older static
+fallback for other deployments. `LC_RESEARCH_GATEWAY` enables the
 additional tool instructions. The search function accepts plain queries, public
 URLs, `browser:<URL>` and `research:<topic>`. The last mode starts a bounded
 investigation with request-local evidence, two concurrent investigations maximum.
@@ -42,16 +43,26 @@ docker compose --env-file ../.env --env-file .env build search
 docker run --rm --network none -i lc-research:1 python - <check_gateway.py
 ```
 
-`RESEARCH_MODELS` limits the New API models eligible for background investigation;
-other models use `RESEARCH_MODEL`. Hosted search has a separate, endpoint-scoped
-allowlist. Before adding a model, verify an actual completed hosted search event
-and a citation both alone and with the local tool present. A 200 is not proof.
+`RESEARCH_MODELS` and `RESEARCH_MODEL` are preferred workers. The service
+refreshes the authorized catalog on demand (180 s). It prefers the selected
+eligible model, then configured workers, then numbered GPT text candidates.
+Other model families require explicit approval in the worker list. A rejected
+model gets a cooldown. An empty pool means regular search, not a chat-model
+switch. Native verification runs only on demand for eligible GPT routes with
+a public test query (potentially billable, no chat content). Successful checks
+last six hours in process. Cold requests use local search; HTTP 200 alone does
+not qualify. Normal chat is never replayed. A recognized Responses rejection
+suppresses automatic activation for 15 minutes on that API process.
 `SEARCH_RERANK_MODEL` is optional. Ranking uses the New API rerank endpoint for
 public search terms and extracts, and preserves candidate order on failure.
 
 After release, `SMOKE_MODEL=gpt-6.3-astra python3 -u smoke.py off native git cn browser deep`
 creates a temporary user and uses live inference. Run `python3 smoke.py delete`
 after the test even if a case fails. Do not check in credentials or output.
+`python3 evaluate.py answers.jsonl` collects six user tasks in separate chats.
+Pass case IDs after the file name to repeat only disputed tasks. Output files
+are private and must not already exist. First result is a backend event, not
+time to the first helpful sentence.
 Inspect the actual answer, not just tool selection. Check:
 
 - No search or citations with the toggle off. On: distinguish a native citation

@@ -17,6 +17,7 @@ export * from './content';
 export * from './context';
 export * from './contextUpdates';
 export * from './historyPrompt';
+export { noteSearchRejection } from './hostedSearch';
 export * from './control';
 export * from './conversation';
 export * from './creates';

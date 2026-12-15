@@ -14,16 +14,18 @@ from fastapi import FastAPI, HTTPException, Request
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from pydantic import BaseModel, Field, TypeAdapter
+from capabilities import Routes
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 logging.getLogger('httpx').setLevel(logging.WARNING)
 default_model = os.environ['RESEARCH_MODEL']
-models = set(os.getenv('RESEARCH_MODELS', default_model).split(','))
+models = os.getenv('RESEARCH_MODELS', default_model).split(',')
 rank_model = os.getenv('SEARCH_RERANK_MODEL')
 key = os.environ['SEARCH_SERVICE_TOKEN']
 searx = 'http://librechat-searxng:8080'
 client = httpx.AsyncClient(timeout=8, trust_env=False, limits=httpx.Limits(max_connections=36))
+routes = Routes(client, os.environ['OPENAI_BASE_URL'], os.environ['OPENAI_API_KEY'], [default_model, *models])
 heavy = asyncio.Semaphore(2)
 git_slots = asyncio.Semaphore(3)
 
@@ -82,6 +84,16 @@ async def searx_search(query, options):
 
 
 async def ranked_indices(query, documents, timeout=2.5):
+    if not routes.available('rank', rank_model):
+        return None
+    try:
+        return await request_order(query, documents, timeout)
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, TimeoutError) as exc:
+        routes.pause('rank', rank_model, exc)
+        return None
+
+
+async def request_order(query, documents, timeout):
     response = await client.post(os.environ['OPENAI_BASE_URL'].rstrip('/') + '/rerank',
                                  headers={'Authorization': 'Bearer ' + os.environ['OPENAI_API_KEY']},
                                  json={'model': rank_model, 'query': query, 'documents': documents,
@@ -97,6 +109,8 @@ async def discover(q, params):
     if params.get('categories', 'general') != 'general' or params.get('time_range'):
         return await searx_search(q, params)
     start = asyncio.get_running_loop().time()
+    if routes.refresh_at <= start:
+        asyncio.create_task(routes.catalog())
     external, local = await asyncio.gather(attempt('exa', exa(q), 6),
                                            attempt('searxng', searx_search(q, params), 10.5))
     if not external and local is None:
@@ -234,7 +248,8 @@ class Quote(BaseModel):
 async def ask(model, instruction, payload, limit):
     response = await client.post(os.environ['OPENAI_BASE_URL'].rstrip('/') + '/chat/completions',
                                  headers={'Authorization': 'Bearer ' + os.environ['OPENAI_API_KEY']},
-                                 json={'model': model, 'stream': False, 'reasoning_effort': 'low',
+                                 json={'model': model, 'stream': False,
+                                       **({'reasoning_effort': 'low'} if model.startswith('gpt-') else {}),
                                        'max_tokens': limit, 'messages': [
                                            {'role': 'system', 'content': instruction},
                                            {'role': 'user', 'content': json.dumps(payload, ensure_ascii=False)}]},
@@ -324,11 +339,26 @@ async def quotes(q, model, rows):
 async def research(q, selected=None):
     if heavy.locked():
         raise HTTPException(429)
-    model = selected if selected in models else default_model
+    choices = await routes.research_candidates(selected)
+    if not choices:
+        raise HTTPException(503)
+    model = choices[0]
     params = {'language': 'all', 'safesearch': 1}
     async with heavy:
+        async def make_plan():
+            nonlocal model
+            for candidate in choices[:2]:
+                model = candidate
+                try:
+                    return await plan(q, model)
+                except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError) as exc:
+                    routes.pause('text', model, exc)
+                    if not isinstance(exc, httpx.HTTPStatusError) or exc.response.status_code not in (400, 404, 422):
+                        break
+            return None
+
         initial, extra = await asyncio.gather(attempt('initial', discover(q, params), 12),
-                                               attempt('plan', plan(q, model), 12))
+                                               attempt('plan', make_plan(), 12))
         queries = list(dict.fromkeys(x.strip() for x in extra or [] if x.strip() and x.strip() != q))
         groups = [initial, *await asyncio.gather(*(attempt('branch', discover(x, params), 12)
                                                   for x in queries))]
@@ -342,7 +372,13 @@ async def research(q, selected=None):
                         for row in rows]
             return {'results': snippets, 'read': True, 'partial': True, 'researchStatus': 'partial'}
         sources = await passages(q, opened)
-        verified = await attempt('quotes', quotes(q, model, sources), 25) or {}
+        verified = {}
+        if extra and routes.available('text', model):
+            try:
+                async with asyncio.timeout(25):
+                    verified = await quotes(q, model, sources)
+            except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError, TimeoutError) as exc:
+                routes.pause('text', model, exc)
         domains = {urlsplit(sources[i]['url']).hostname.removeprefix('www.') for i in verified}
         complete = (len(groups) == 3 and all(g and g.get('results') for g in groups)
                     and len(domains) >= 2 and len(set(verified.values())) >= 2)
@@ -356,6 +392,16 @@ async def research(q, selected=None):
 @app.get('/health')
 async def health():
     return {'ready': True}
+
+
+@app.post('/capabilities')
+async def capabilities(request: Request):
+    if not secrets.compare_digest(request.headers.get('X-API-Key', ''), key):
+        raise HTTPException(401)
+    model = (await request.json()).get('model')
+    if not isinstance(model, str) or len(model) > 128:
+        raise HTTPException(400)
+    return {'native': await routes.native(model)}
 
 
 @app.get('/search')

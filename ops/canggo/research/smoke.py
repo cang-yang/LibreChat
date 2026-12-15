@@ -56,14 +56,21 @@ def chat(text, enabled=True, expected=None):
     stream = session.get(base + '/agents/chat/stream/' + resp['streamId'], stream=True, timeout=320)
     stream.raise_for_status()
     seen = set()
+    links = set()
+    first_result = None
     def inspect(data):
+        nonlocal first_result
         if isinstance(data, list):
             for part in data:
                 inspect(part)
         if not isinstance(data, dict):
             return
         for k, value in data.items():
+            if k in ('link', 'url') and isinstance(value, str) and value.startswith('https://'):
+                links.add(value)
             if k in ('organic', 'images') and isinstance(value, list) and value and k not in seen:
+                if first_result is None:
+                    first_result = round(time.monotonic() - start, 1)
                 print(k, len(value), round(time.monotonic() - start, 1), flush=True)
                 seen.add(k)
             if k == 'researchStatus' and isinstance(value, str) and value not in seen:
@@ -96,7 +103,9 @@ def chat(text, enabled=True, expected=None):
                 raise RuntimeError('Missing answer or expected fact')
             if not enabled and (seen or any(p.get('tool_call') for p in parts)):
                 raise RuntimeError('Unexpected external activity')
-            return
+            return {'answer': answer, 'seconds': round(time.monotonic() - start, 1),
+                    'first_result': first_result, 'events': sorted(seen), 'links': sorted(links)[:40],
+                    'parts': [p.get('type') for p in parts]}
     raise RuntimeError('Missing final chat event')
 
 

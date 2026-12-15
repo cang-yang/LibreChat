@@ -1,5 +1,7 @@
 """Offline contract checks: run in the built search image without production credentials."""
 import os
+import json
+import time
 import unittest
 from unittest.mock import AsyncMock, patch
 
@@ -19,6 +21,9 @@ class Checks(unittest.IsolatedAsyncioTestCase):
             return r.json()
 
     def setUp(self):
+        g.routes.ids = {'sol', 'astra', 'rank'}
+        g.routes.refresh_at = time.monotonic() + 60
+        g.routes.disabled.clear()
         rows = [{'title': f'Source {i}', 'url': f'https://ex{i}.org/{i}', 'content': 'snippet'}
                 for i in range(3)]
         self.enterContext(patch.object(g, 'discover', AsyncMock(return_value={'results': rows})))
@@ -56,6 +61,29 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['researchStatus'], 'fallback')
         self.worker.assert_not_called()
 
+    async def test_replaced_catalog(self):
+        g.routes.ids = {'gpt-9-next', 'embedding-1'}
+        await self.request('old')
+        self.worker.assert_awaited_once_with('sample', 'gpt-9-next')
+
+    async def test_missing_default(self):
+        g.routes.ids = {'astra'}
+        await self.request('new')
+        self.worker.assert_awaited_once_with('sample', 'astra')
+
+    async def test_retired_model_retried_only_on_alternative(self):
+        response = httpx.Response(404, request=httpx.Request('POST', 'https://example.org'))
+        self.worker.side_effect = [httpx.HTTPStatusError('missing', request=response.request, response=response),
+                                   ['a', 'b'], ['a', 'b']]
+        await self.request()
+        await self.request()
+        self.assertEqual([call.args[1] for call in self.worker.await_args_list], ['astra', 'sol', 'sol'])
+
+    async def test_no_text_models(self):
+        g.routes.ids = {'embedding-only'}
+        self.assertEqual((await self.request())['researchStatus'], 'fallback')
+        self.worker.assert_not_called()
+
     async def test_no_full_text(self):
         g.page.side_effect = TimeoutError
         result = await self.request()
@@ -64,6 +92,18 @@ class Checks(unittest.IsolatedAsyncioTestCase):
 
 
 class RankChecks(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        g.routes.ids = {'rank'}
+        g.routes.refresh_at = time.monotonic() + 60
+        g.routes.disabled.clear()
+
+    async def test_retired_ranker(self):
+        bad = httpx.Response(404, request=httpx.Request('POST', 'https://example.org/rerank'))
+        with patch.object(g.client, 'post', AsyncMock(return_value=bad)) as call:
+            for _ in range(3):
+                self.assertIsNone(await g.ranked_indices('query', ['doc']))
+            self.assertEqual(call.await_count, 1)
+
     async def test_long_pages_keep_matching_passages_when_ranker_times_out(self):
         rows = [{'content': 'a' * 9000 + 'LibreChat 搜索' + 'b' * 3600} for _ in range(8)]
         with patch.object(g, 'ranked_indices', AsyncMock(side_effect=TimeoutError)) as rank:
@@ -82,6 +122,47 @@ class RankChecks(unittest.IsolatedAsyncioTestCase):
             result = await g.discover('query', {})
         self.assertEqual(result['results'], rows)
         self.assertFalse(result['reranked'])
+
+
+class HostedChecks(unittest.IsolatedAsyncioTestCase):
+    async def test_streamed_citation_without_final_output(self):
+        events = [{'type': 'response.web_search_call.completed'},
+                  {'type': 'response.output_text.annotation.added',
+                   'annotation': {'type': 'url_citation', 'url': 'https://docs.python.org/3/'}},
+                  {'type': 'response.completed', 'response': {'output': []}}]
+        def handle(request):
+            if request.method == 'GET':
+                return httpx.Response(200, json={'data': [{'id': 'gpt-7'}]})
+            return httpx.Response(200, text=''.join('data: ' + json.dumps(e) + '\n\n' for e in events))
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            routes = g.Routes(client, 'https://example.org', 'test', [])
+            await routes.verify('gpt-7')
+            self.assertTrue(await routes.native('gpt-7'))
+            routes.verified.clear()
+            events.pop()
+            await routes.verify('gpt-7')
+            self.assertFalse(await routes.native('gpt-7'))
+
+    async def test_verify_events_then_revoke(self):
+        model = 'gpt-9-next'
+        output = [{'type': 'web_search_call', 'status': 'completed'},
+                  {'type': 'message', 'content': [{'annotations': [{'type': 'url_citation',
+                      'url': 'https://docs.python.org/3/'}]}]}]
+        def handle(request):
+            if request.method == 'GET':
+                return httpx.Response(200, json={'data': [{'id': model}]})
+            data = {'type': 'response.completed', 'response': {'output': output}}
+            return httpx.Response(200, text='data: ' + json.dumps(data) + '\n\n')
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as client:
+            routes = g.Routes(client, 'https://example.org', 'test', [])
+            self.assertFalse(await routes.native(model))
+            await routes.probes[model]
+            self.assertTrue(await routes.native(model))
+            routes.verified.clear()
+            output.pop()
+            await routes.verify(model)
+            self.assertFalse(await routes.native(model))
+            self.assertEqual(routes.probes, {})
 
 
 if __name__ == '__main__':

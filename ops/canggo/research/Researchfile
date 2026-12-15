@@ -3,6 +3,6 @@ FROM python:3.12-slim
 RUN pip install --no-cache-dir 'mcp>=1.22,<2' 'fastapi<1' 'pydantic>=2,<3' uvicorn httpx
 WORKDIR /app
 COPY --from=github /server/github-mcp-server /usr/local/bin/
-COPY gateway.py .
+COPY gateway.py capabilities.py ./
 USER 65534
 CMD ["uvicorn","gateway:app","--host","0.0.0.0","--port","8090","--no-access-log"]

@@ -100,6 +100,7 @@ const {
   captureAgentCheckpointGeneration,
   isContentFilterError,
   isStepLimitError,
+  noteSearchRejection,
   deleteAgentCheckpoint,
   LIBRECHAT_CHECKPOINT_NAMESPACE_KEY,
   LIBRECHAT_EVENT_ACTOR_INVOCATION_KEY,
@@ -5228,6 +5229,7 @@ class AgentClient extends BaseClient {
         );
       } else {
         terminalRunError.log(err, abortController.signal);
+        noteSearchRejection(this.options.agent, err);
         const protection = settleAssistantPrefix(run, err, this.metadata);
         this.metadata = protection.fields;
         const videoError = resolveGoogleVideoError({
