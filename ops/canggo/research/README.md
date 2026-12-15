@@ -27,8 +27,13 @@ URLs, `browser:<URL>` and `research:<topic>`. The last mode starts a bounded
 investigation with request-local evidence, two concurrent investigations maximum.
 The evidence review checks for outstanding questions and can open up to two
 same-host detail links through the isolated reader. Only links extracted from
-source passages are selectable. New pages are returned first for the chat model
-to check; gaps are recorded before that step and remain conservative (`partial`).
+the reader's bounded page text are selectable. Only successful detail reads
+trigger one more evidence check (12 s maximum); no recursive crawl. New pages
+come first in the results. Initial gaps remain unless the reviewer supplies
+matching direct evidence from a new page. `complete` means no outstanding gap
+reported and at least one directly supporting excerpt matched; it is not a
+guarantee of correctness. When a section fragment matches a heading or symbol,
+long page reads prioritize that section over the opening table of contents.
 GitHub blob reads accept `#Lstart-Lend` fragments. Long blobs include a partial
 symbol index and line labels so the caller can request another range.
 Planning, reranking and quote selection use the configured New API account outside

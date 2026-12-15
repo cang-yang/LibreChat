@@ -34,7 +34,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.extract = self.enterContext(patch.object(g, 'ask', AsyncMock(return_value={'quotes': [
             {'source': 1, 'quote': 'body https://ex1.org/1'},
             {'source': 2, 'quote': 'body https://ex0.org/0'},
-            {'source': 3, 'quote': 'invented quote text'}], 'missing': [], 'follow': []})))
+            {'source': 3, 'quote': 'invented quote text'}], 'missing': [], 'follow': [], 'support': [1, 2]})))
 
     async def test_complete(self):
         result = await self.request()
@@ -43,6 +43,72 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result['results'][0]['content'], 'body ' + 'https://ex1.org/1' * 6)
         self.assertNotIn('invented', result['notes'])
         self.assertIn('body https://ex1.org/1', result['notes'])
+        self.assertEqual(self.extract.await_count, 1)
+
+    async def test_verified_quotes_are_not_automatically_answers(self):
+        for ids in ([], [3], ['unknown', 12]):
+            self.extract.return_value.update(support=ids)
+            result = await self.request()
+            self.assertEqual(result['researchStatus'], 'partial')
+            self.assertEqual(json.loads(result['notes'])['extracts'], [])
+
+    async def test_late_directory_and_late_detail(self):
+        lead = 'more ' * 4000 + '[Warranty policy](/policy)'
+        g.page.side_effect = lambda url: 'body ' + url * 6 + lead
+        answer = 'Sample warranty is thirty days.'
+        initial = dict(self.extract.return_value, missing=['warranty'], follow=[1])
+        self.extract.side_effect = [initial, {'quotes': [{'source': 1, 'quote': answer}],
+                                              'support': [1], 'missing': [], 'follow': []}]
+        with patch.object(g, 'read_detail', AsyncMock(return_value={
+                'url': 'https://ex0.org/policy', 'title': 'Policy', 'content': 'nav ' * 3000 + answer})):
+            result = await self.request()
+        self.assertEqual(result['researchStatus'], 'complete')
+        self.assertEqual(self.extract.await_count, 2)
+        payload = self.extract.await_args.args[2]
+        self.assertEqual(payload['previous_gaps'], ['warranty'])
+        self.assertIn(answer, payload['sources'][1]['text'])
+        self.assertEqual(payload['links'], {})
+        notes = json.loads(result['notes'])
+        self.assertEqual(notes['unresolved'], [])
+        self.assertEqual(notes['extracts'][0]['url'], 'https://ex0.org/policy')
+        self.assertIn(answer, result['results'][0]['content'])
+
+    async def test_failed_recheck_or_unrelated_page_keeps_prior_gap(self):
+        g.page.side_effect = lambda url: 'body ' + url * 6 + '\n[Warranty](/item)'
+        initial = dict(self.extract.return_value, missing=['warranty'], follow=[1])
+        for second in (TimeoutError(), {'quotes': [{'source': 2, 'quote': 'body https://ex1.org/1'}],
+                                        'support': [2], 'missing': [], 'follow': []}):
+            self.extract.side_effect = [initial, second]
+            with patch.object(g, 'read_detail', AsyncMock(return_value={
+                    'url': 'https://ex0.org/item', 'title': 'Policy', 'content': 'Opening hours only.'})):
+                result = await self.request()
+            self.assertEqual(result['researchStatus'], 'partial')
+            notes = json.loads(result['notes'])
+            self.assertEqual(notes['unresolved'], ['warranty'])
+            self.assertEqual(notes['extracts'][0]['url'], 'https://ex1.org/1')
+            self.assertEqual(result['results'][0]['title'], 'Policy')
+
+    async def test_link_beyond_nav_and_section_fragment(self):
+        nav = ''.join(f'[Navigation {i}](/nav/{i})\n' for i in range(30))
+        links = g.detail_links([{'url': 'https://example.org/', 'content': nav + '[Warranties](/rules)'}],
+                               'warranties')
+        self.assertEqual(links[1]['url'], 'https://example.org/rules')
+        self.assertEqual(len(links), 12)
+        page = '[Details](#part-two)\n' + 'intro\n' * 5000 + '## Part Two\nActual answer'
+        self.assertIn('Actual answer', g.page_excerpt('https://example.org/#part-two', page))
+        self.assertNotIn('Actual answer', g.page_excerpt('https://example.org/', page))
+        self.assertLessEqual(len(g.page_excerpt('https://example.org/#part-two', page)), 18000)
+        with patch.object(g, 'ranked_indices', AsyncMock(return_value=[0])):
+            selected = await g.passages('part two', [{'url': 'https://example.org/#part-two', 'content': page}])
+        self.assertIn('Actual answer', selected[0]['content'])
+
+    async def test_ranked_page_can_reach_beyond_old_cutoff(self):
+        g.page.side_effect = None
+        g.page.return_value = 'preface ' * 5000 + 'thermal envelope details'
+        with patch.object(g, 'ranked_indices', AsyncMock(return_value=None)):
+            page = await g.open_candidate({'url': 'https://example.org/'})
+            result = await g.passages('thermal envelope', [page])
+        self.assertIn('thermal envelope details', result[0]['content'])
 
     async def test_wrong_attribution(self):
         self.extract.return_value['quotes'] = [{'source': 2, 'quote': 'body https://ex1.org/1'}]
@@ -52,7 +118,8 @@ class Checks(unittest.IsolatedAsyncioTestCase):
 
     async def test_review_gap_and_real_link_only(self):
         g.page.side_effect = lambda url: ('body ' + url * 6 + '\n[Product record](/catalog/47)')
-        self.extract.return_value.update(missing=['price'], follow=[1, 999])
+        self.extract.side_effect = [dict(self.extract.return_value, missing=['price'], follow=[1, 999]),
+                                    {'missing': ['price'], 'quotes': [], 'follow': [], 'support': []}]
         resp = httpx.Response(200, json={'text': 'product details ' * 30},
                               request=httpx.Request('POST', 'http://reader:8091/read'))
         with patch.object(g.client, 'post', AsyncMock(return_value=resp)) as post:
@@ -73,7 +140,7 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         links = g.detail_links([{'url': 'https://example.com/list', 'content':
             '[ok](/item) [again](/item#f) [same](#f) ![image](/img) [bad](//127.0.0.1/private) '
             '[external](https://other.org/info) [mailto](mailto:user@example.com) [logout](/logout)'}])
-        self.assertEqual(links, {1: {'title': 'ok', 'url': 'https://example.com/item'}})
+        self.assertEqual(links, {1: {'title': 'ok', 'url': 'https://example.com/item', 'from_source': 1}})
 
     async def test_source_line_ranges(self):
         text = 'x' * 35 + '\n'
