@@ -8,6 +8,7 @@ import FilePreviewDialog from '~/components/Chat/Messages/Content/FilePreviewDia
 import { CitationContext, useCitation, useCompositeCitations } from './Context';
 import { useSearchContext } from '~/Providers';
 import { numberSources } from './numbering';
+import { webSnippet } from './webSnippet';
 import { useLocalize } from '~/hooks';
 
 interface FileCitationMetadata {
@@ -49,7 +50,7 @@ function toSourceData(source: FileCitationSource): SourceData {
     link: source.link ?? '',
     title: source.title,
     attribution: source.attribution,
-    snippet: source.snippet,
+    snippet: source.refType === 'file' ? source.snippet : webSnippet(source.snippet),
   };
 }
 
@@ -109,6 +110,7 @@ export function CompositeCitation(props: CompositeCitationProps) {
   const currentSource = sources[currentPage] as FileCitationSource;
   const { isFileType, fileId, fileMeta, fileName, filePages, fileRelevance, filePageRelevance } =
     getFileCitationData(currentSource);
+  const preview = !isFileType ? webSnippet(currentSource.snippet) : undefined;
 
   const handleFileClick = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -231,9 +233,9 @@ export function CompositeCitation(props: CompositeCitationProps) {
                 {currentSource.title}
               </a>
             </div>
-            {currentSource.snippet && (
+            {preview && (
               <p className="text-text-secondary line-clamp-4 text-xs break-words md:text-sm">
-                {currentSource.snippet}
+                {preview}
               </p>
             )}
             {totalPages > 1 && (

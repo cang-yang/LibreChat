@@ -28,16 +28,21 @@ export function collectSources(results: Record<string, SearchResultData>): Valid
   return Array.from(sourceMap.values());
 }
 
-/** The first `max` sources with distinct domains, in result order. */
+/** Collapse parent/subdomain pairs only in the small icon stack, never in the source list. */
 export function getUniqueDomainSources(sources: ValidSource[], max: number): ValidSource[] {
-  const seen = new Set<string>();
+  const seen: string[] = [];
   const result: ValidSource[] = [];
   for (const source of sources) {
-    const domain = getCleanDomain(source.link);
-    if (seen.has(domain)) {
+    const domain = getCleanDomain(source.link).toLowerCase();
+    if (
+      !domain ||
+      seen.some(
+        (host) => host === domain || host.endsWith(`.${domain}`) || domain.endsWith(`.${host}`),
+      )
+    ) {
       continue;
     }
-    seen.add(domain);
+    seen.push(domain);
     result.push(source);
     if (result.length >= max) {
       break;

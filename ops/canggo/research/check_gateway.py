@@ -30,10 +30,10 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(g, 'page', AsyncMock(side_effect=lambda url: 'body ' + url * 6)))
         self.enterContext(patch.object(g, 'ranked_indices', AsyncMock(return_value=[1, 0, 2])))
         self.worker = self.enterContext(patch.object(g, 'plan', AsyncMock(return_value=['primary','review'])))
-        self.extract = self.enterContext(patch.object(g, 'ask', AsyncMock(return_value=[
+        self.extract = self.enterContext(patch.object(g, 'ask', AsyncMock(return_value={'quotes': [
             {'source': 1, 'quote': 'body https://ex1.org/1'},
             {'source': 2, 'quote': 'body https://ex0.org/0'},
-            {'source': 3, 'quote': 'invented quote text'}])))
+            {'source': 3, 'quote': 'invented quote text'}], 'missing': [], 'follow': []})))
 
     async def test_complete(self):
         result = await self.request()
@@ -44,10 +44,50 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.assertIn('body https://ex1.org/1', result['notes'])
 
     async def test_wrong_attribution(self):
-        self.extract.return_value = [{'source': 2, 'quote': 'body https://ex1.org/1'}]
+        self.extract.return_value['quotes'] = [{'source': 2, 'quote': 'body https://ex1.org/1'}]
         result = await self.request()
         self.assertEqual(result['researchStatus'], 'partial')
-        self.assertEqual(result['notes'], '[]')
+        self.assertEqual(json.loads(result['notes'])['extracts'], [])
+
+    async def test_review_gap_and_real_link_only(self):
+        g.page.side_effect = lambda url: ('body ' + url * 6 + '\n[Product record](/catalog/47)')
+        self.extract.return_value.update(missing=['price'], follow=[1, 999])
+        resp = httpx.Response(200, json={'text': 'product details ' * 30},
+                              request=httpx.Request('POST', 'http://reader:8091/read'))
+        with patch.object(g.client, 'post', AsyncMock(return_value=resp)) as post:
+            result = await self.request()
+        post.assert_awaited_once_with('http://reader:8091/read',
+                                     json={'url': 'https://ex1.org/catalog/47', 'browser': False}, timeout=9)
+        self.assertEqual(result['researchStatus'], 'partial')
+        self.assertEqual(len(json.loads(result['notes'])['extracts']), 2)
+        self.assertEqual(result['results'][0]['content'], 'product details ' * 29 + 'product details')
+
+    async def test_no_follow_without_gap(self):
+        self.extract.return_value.update(follow=[1])
+        with patch.object(g, 'read_detail', AsyncMock()) as read:
+            await self.request()
+        read.assert_not_awaited()
+
+    async def test_no_offsite_or_duplicate_or_private_links(self):
+        links = g.detail_links([{'url': 'https://example.com/list', 'content':
+            '[ok](/item) [again](/item#f) [same](#f) ![image](/img) [bad](//127.0.0.1/private) '
+            '[external](https://other.org/info) [mailto](mailto:user@example.com) [logout](/logout)'}])
+        self.assertEqual(links, {1: {'title': 'ok', 'url': 'https://example.com/item'}})
+
+    async def test_source_line_ranges(self):
+        text = 'x' * 35 + '\n'
+        text = text * 2000 + 'def target():\n    pass\n'
+        self.assertIn('L2001: def target()', g.source_view(text, ''))
+        result = g.source_view(text, 'L2001-L2002')
+        self.assertIn('L2001: def target():\nL2002:     pass', result)
+        self.assertNotIn('L2000:', result)
+        self.assertIn('unavailable', g.source_view(text, 'L3000'))
+
+    async def test_invalid_review_preserves_material(self):
+        self.extract.return_value = {'wrong': True}
+        result = await self.request()
+        self.assertEqual(result['researchStatus'], 'partial')
+        self.assertTrue(result['results'])
 
     async def test_timeout(self):
         self.worker.side_effect = TimeoutError

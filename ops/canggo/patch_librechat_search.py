@@ -135,7 +135,22 @@ tool = replace(tool, 'onSearchResults?.(searchResult);',
 tool = replace(tool, 'const resultData = normalizeSearchResultData(searchResult);',
                '''const resultData = normalizeSearchResultData(searchResult);
 \t\tconst notes = resultData.researchNotes;
-\t\tdelete resultData.researchNotes;''')
+\t\tdelete resultData.researchNotes;
+\t\tif (searxngInstanceUrl === "http://lc-discovery:8090") {
+\t\t\tfor (const row of resultData.organic ?? []) {
+\t\t\t\tif (!row.highlights?.length) continue;
+\t\t\t\tconst seen = new Set();
+\t\t\t\trow.highlights = row.highlights.filter((h) => {
+\t\t\t\t\tconst key = JSON.stringify([h.text.trim(), h.references]);
+\t\t\t\t\tif (seen.has(key)) return false;
+\t\t\t\t\tseen.add(key);
+\t\t\t\t\treturn true;
+\t\t\t\t});
+\t\t\t}
+\t\t}''')
+tool = replace(tool, 'function createTool({ schema, search, maxOutputChars,',
+               'function createTool({ searxngInstanceUrl, schema, search, maxOutputChars,')
+tool = replace(tool, 'return createTool({', 'return createTool({ searxngInstanceUrl,')
 search = replace(search,
                  'const imageResults = (data.results ?? []).filter((result) => result.img_src)',
                  'const imageResults = rows.filter((result) => validUrl(result.img_src))')

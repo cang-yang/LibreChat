@@ -25,14 +25,6 @@ setDefaultMessagePartsHost(createMessagePartsHost());
 
 beforeAll(initEnglish);
 
-jest.mock('../Favicon', () => ({
-  __esModule: true,
-  ...jest.requireActual('../Favicon'),
-  StackedFavicons: ({ sources }: { sources: ValidSource[] }) => (
-    <span data-testid="stacked-favicons" data-count={sources.length} />
-  ),
-}));
-
 jest.mock('lucide-react', () => ({
   ...jest.requireActual('lucide-react'),
   Globe: () => <span data-testid="globe-icon" />,
@@ -243,10 +235,13 @@ describe('WebSearch', () => {
         initialProgress: 0.5,
       });
 
-      const favicons = screen.getAllByTestId('favicon');
+      const favicons = screen.getAllByRole('img', { hidden: true });
       // Both turn-0 sources show immediately — including the unprocessed one —
       // while the turn-1 source stays scoped out.
-      expect(favicons.map((icon) => icon.getAttribute('data-domain'))).toEqual(['a.com', 'b.com']);
+      expect(favicons.map((icon) => icon.getAttribute('src'))).toEqual([
+        '/api/source-icon/a.com',
+        '/api/source-icon/b.com',
+      ]);
       expect(screen.getAllByText('Processing results').length).toBeGreaterThanOrEqual(1);
     });
 
@@ -262,7 +257,7 @@ describe('WebSearch', () => {
         initialProgress: 0.5,
       });
 
-      expect(screen.queryByTestId('favicon')).not.toBeInTheDocument();
+      expect(screen.queryByRole('img', { hidden: true })).not.toBeInTheDocument();
       expect(screen.getAllByText('Searching the web').length).toBeGreaterThanOrEqual(1);
     });
   });

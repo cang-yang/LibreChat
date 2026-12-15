@@ -2,9 +2,8 @@ import React, { ReactNode } from 'react';
 import * as Ariakit from '@ariakit/react';
 import { Button } from '@librechat/client';
 import { VisuallyHidden } from '@ariakit/react';
-import { apiBaseUrl } from 'librechat-data-provider';
-import { ChevronDown, FileText, Globe } from 'lucide-react';
-import { getCleanDomain } from '@librechat/chat/components';
+import { ChevronDown, FileText } from 'lucide-react';
+import { FaviconImage, getCleanDomain } from '@librechat/chat/components';
 import { useLocalize } from '~/hooks';
 import { cn } from '~/utils';
 
@@ -29,41 +28,7 @@ interface SourceHovercardProps {
   fileRelevance?: number;
 }
 
-export { getCleanDomain };
-
-export function FaviconImage({ domain, className = '' }: { domain: string; className?: string }) {
-  return <SiteIcon key={domain} domain={domain} className={className} />;
-}
-
-function SiteIcon({ domain, className }: { domain: string; className: string }) {
-  const [status, setStatus] = React.useState<'loading' | 'ready' | 'failed'>('loading');
-  return (
-    <span
-      className={cn('text-text-secondary relative inline-flex size-4 shrink-0', className)}
-      role="img"
-      aria-label={domain}
-      title={domain}
-    >
-      {status !== 'ready' && <Globe className="size-full" aria-hidden="true" />}
-      {domain && status !== 'failed' && (
-        <img
-          alt=""
-          width={32}
-          height={32}
-          decoding="async"
-          referrerPolicy="no-referrer"
-          src={`${apiBaseUrl()}/api/source-icon/${encodeURIComponent(domain)}`}
-          className={cn(
-            'absolute inset-0 size-full object-contain',
-            status !== 'ready' && 'invisible',
-          )}
-          onLoad={() => setStatus('ready')}
-          onError={() => setStatus('failed')}
-        />
-      )}
-    </span>
-  );
-}
+export { FaviconImage, getCleanDomain };
 
 const hovercardClass = cn(
   'z-[999] w-[20rem] max-w-[calc(100vw-2rem)] rounded-xl border border-border-medium bg-surface-secondary p-3 text-text-primary shadow-lg',
