@@ -1670,6 +1670,15 @@ export async function initializeAgent(
     inference.parameters,
   );
   const finalModelOptions = pinAgentModel(modelOptions, agent.model);
+  // Only explicitly verified Responses routes can combine hosted and local search.
+  // The normal provider grant and dropParams checks still apply.
+  const enableHostedSearch =
+    isInitialAgent &&
+    agent.provider === Providers.OPENAI &&
+    effectiveToolNames.includes(Tools.web_search) &&
+    process.env.LC_NATIVE_SEARCH_MODELS?.split(',').some(
+      (route) => route.trim() === `${provider}/${agent.model}`,
+    );
 
   const options: InitializeResultBase = await getOptions({
     runtime: {
@@ -1678,7 +1687,9 @@ export async function initializeAgent(
       requestBody: runtime.requestBody,
     },
     endpoint: provider,
-    model_parameters: finalModelOptions,
+    model_parameters: enableHostedSearch
+      ? { ...finalModelOptions, web_search: true }
+      : finalModelOptions,
     inferenceParameters: inference.customParameters,
     db,
   });

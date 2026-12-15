@@ -29,7 +29,19 @@ search = replace(search, '''\t\t\tconst data = (await axios.default.get(searchUr
 \t\t\t\thttpsAgent: options?.httpsAgent
 \t\t\t})).data;
 \t\t\tconst started = Date.now();
-\t\t\tlet data = await request(query, config.timeout);
+\t\t\tconst gateway = searchUrl === "http://lc-discovery:8090/search";
+\t\t\tconst special = gateway && /^(?:research:|browser:|https?:\\/\\/)/.test(query);
+\t\t\tconst timeout = !special ? config.timeout : query.startsWith("research:") ? 250000 : 30000;
+\t\t\tlet data;
+\t\t\ttry {
+\t\t\t\tdata = await request(query, timeout);
+\t\t\t} catch (error) {
+\t\t\t\tif (!gateway || special || (error.response && error.response.status < 500)) throw error;
+\t\t\t\t// The standby SearXNG instance must never receive the gateway credential.
+\t\t\t\tdata = (await axios.default.get("http://librechat-searxng:8080/search", {
+\t\t\t\t\tparams, timeout: config.timeout, httpAgent: options?.httpAgent
+\t\t\t\t})).data;
+\t\t\t}
 \t\t\t// Keep the original query authoritative when the caller supplied operators.
 \t\t\tconst terms = query.match(/"[^"]+"|[^\\s,\\u3001\\uFF0C]+/g) ?? [];
 \t\t\tconst unique = [...new Map(terms.map((term) => [
@@ -106,6 +118,11 @@ search = replace(search, '''\t\t\tconst data = (await axios.default.get(searchUr
 \t\t\t}''')
 search = replace(search, 'const organicResults = (data.results ?? []).slice',
                  'const organicResults = (category === "general" ? rows : []).slice')
+search = replace(search, 'organic: organicResults,',
+                 'organic: organicResults, ...special && data.read === true && { pageRead: true, partial: data.partial === true },')
+tool = replace(tool, 'onSearchResults?.(searchResult);',
+               '''onSearchResults?.(searchResult);
+\t\t\tif (searchResult.data.pageRead) return searchResult.data;''')
 search = replace(search,
                  'const imageResults = (data.results ?? []).filter((result) => result.img_src)',
                  'const imageResults = rows.filter((result) => validUrl(result.img_src))')
@@ -144,7 +161,8 @@ tool = replace(tool, '\t\t\timages,\n\t\t\tvideos,\n\t\t\tnews,\n\t\t\tonSearchR
 \t\t\tnews,
 \t\t\tonSearchResults: createOnSearchResults''')
 tool = replace(tool, '\t\treturn [output, {',
-               '''\t\treturn [outcome === "Search returned no results" ? "No results for this query. Run another focused search yourself with shorter, different keywords. Do not hand the search back to the user or invent sources." : output, {''')
+               '''\t\tconst content = resultData.partial ? "Research stopped early. These are partial sources, NOT a completed report. Verify missing facts with focused searches.\\n" + output : output;
+\t\treturn [outcome === "Search returned no results" ? "No results for this query. Run another focused search yourself with shorter, different keywords. Do not hand the search back to the user or invent sources." : content, {''')
 tool = replace(tool, 'description: require_schema.WebSearchToolDescription,',
                '''description: require_schema.WebSearchToolDescription.replace(
 \t\t\t"Note: Use ONCE per reply unless instructed otherwise.",

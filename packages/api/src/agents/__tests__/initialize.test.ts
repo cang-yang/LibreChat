@@ -284,7 +284,7 @@ function createMocks(overrides?: {
     getToolFilesByIds: jest.fn().mockResolvedValue([]),
   };
 
-  return { agent, req, res, loadTools, db };
+  return { agent, req, res, loadTools, db, mockGetOptions };
 }
 
 function countNamedWebSearchTools(tools: unknown[] | undefined): number {
@@ -1971,6 +1971,32 @@ describe('initializeAgent — provider web_search precedence', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it.each([
+    ['verified', true, true],
+    ['verified', false, false],
+    ['other', true, false],
+  ] as const)('gates hosted search on the route %s and selection %s', async (model, selected, expected) => {
+    jest.replaceProperty(process, 'env', { ...process.env, LC_NATIVE_SEARCH_MODELS: 'Custom/verified' });
+    const { agent, req, res, loadTools, db, mockGetOptions } = createMocks({
+      provider: 'Custom',
+      overrideProvider: Providers.OPENAI,
+      model,
+    });
+    if (selected) {
+      agent.tools = [Tools.web_search];
+    }
+    await initializeAgent(
+      {
+        req, res, agent, loadTools,
+        endpointOption: { endpoint: EModelEndpoint.agents },
+        allowedProviders: new Set(['Custom']),
+        isInitialAgent: true,
+      },
+      db,
+    );
+    expect(mockGetOptions.mock.calls[0][0].model_parameters.web_search === true).toBe(expected);
   });
 
   async function initializeGoogleMixedToolAgent(model: string, provider = Providers.GOOGLE) {

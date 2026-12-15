@@ -1,0 +1,76 @@
+name: librechat-research
+services:
+  search:
+    build:
+      context: .
+      dockerfile: Researchfile
+    image: lc-research:1
+    restart: unless-stopped
+    environment:
+      OPENAI_BASE_URL: https://canggo.com/v1
+      OPENAI_API_KEY: ${LC_NEW_API_KEY:?missing New API key}
+      SEARCH_SERVICE_TOKEN: ${SEARCH_SERVICE_TOKEN:?missing internal service token}
+      RESEARCH_MODEL: gpt-6.2-sol
+      PYTHONDONTWRITEBYTECODE: "1"
+      PYTHONUNBUFFERED: "1"
+    networks:
+      link:
+        aliases: [lc-discovery]
+      reading: {}
+    mem_limit: 1400m
+    cpus: 1.5
+    init: true
+    read_only: true
+    tmpfs:
+      - /tmp:size=100m,mode=1777
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8090/health',timeout=3)"]
+      interval: 25s
+      timeout: 5s
+      retries: 3
+  reader:
+    build:
+      context: .
+      dockerfile: Readerfile
+    image: lc-reader:1
+    restart: unless-stopped
+    networks: [reading]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 1650m
+    cpus: 1.5
+    pids_limit: 220
+    shm_size: 256m
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    environment:
+      HOME: /tmp
+      FIRECRAWL_CLOUD: "off"
+      PYTHONDONTWRITEBYTECODE: "1"
+      HTTP_PROXY: http://egress:8080
+      HTTPS_PROXY: http://egress:8080
+      NO_PROXY: localhost,127.0.0.1
+    healthcheck:
+      test: ["CMD", "/venv/bin/python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8091/health',timeout=3)"]
+      interval: 25s
+      timeout: 5s
+      retries: 3
+  egress:
+    image: ubuntu/squid@sha256:6a097f68bae708cedbabd6188d68c7e2e7a38cedd05a176e1cc0ba29e3bbe029
+    volumes:
+      - ./squid.conf:/etc/squid/squid.conf:ro
+    entrypoint: ["squid","-N","-f","/etc/squid/squid.conf"]
+    restart: unless-stopped
+    networks: [reading, public]
+    mem_limit: 256m
+    security_opt: [no-new-privileges:true]
+networks:
+  link:
+    external: true
+    name: librechat_search_link
+  reading:
+    internal: true
+  public: {}
