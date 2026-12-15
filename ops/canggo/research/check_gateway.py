@@ -229,6 +229,57 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(g.unread_leads('different topic', rows, []), [])
 
 
+class ImageChecks(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.params = {'categories': 'images', 'research_model': 'gpt-7'}
+        self.rows = [{'url': f'https://example.org/{i}', 'img_src': f'https://example.org/{i}.jpg',
+                      'title': title, 'thumbnail_src': f'https://ts1.mm.bing.net/th?id=OIP.abcdefghijkl{i}&pid=15.1'}
+                     for i, title in enumerate(['插画示例', '星海传 许青', '许青 星海传', '星海传 许青 特写'])]
+        self.search = self.enterContext(patch.object(g, 'searx_search',
+            AsyncMock(return_value={'results': self.rows})))
+        self.enterContext(patch.object(g.routes, 'research_candidates', AsyncMock(return_value=['gpt-7'])))
+        self.enterContext(patch.object(g.routes, 'available', return_value=True))
+
+    async def test_page_reads_never_trigger_image_lookup(self):
+        for q in ['https://example.org/item', 'http://images.example.org/test.jpg',
+                  'browser:https://example.org', 'research:topic']:
+            self.assertEqual((await g.visual_search(q, self.params))['results'], [])
+        self.search.assert_not_called()
+
+    async def test_match_pixels_after_one_failed_download(self):
+        notes = [{'id': 1, 'visible': 'unread'}, {'id': 3, 'visible': 'blue scarf'},
+                 {'id': 3, 'visible': 'duplicate'}, {'id': 90, 'visible': 'invented'}]
+        response = httpx.Response(200, request=httpx.Request('POST', 'https://example.org'),
+                                 json={'choices': [{'message': {'content': json.dumps(notes)}}]})
+        with patch.object(g, 'thumbnail', AsyncMock(side_effect=[None,'two','three'])), \
+                patch.object(g.client, 'post', AsyncMock(return_value=response)) as post:
+            result = await g.visual_search('星海传 许青 漫画 长相 辫子', self.params)
+        self.search.assert_awaited_once_with('星海传 许青', self.params)
+        self.assertEqual(result['results'], [{**self.rows[3], 'visual_note':'blue scarf'}])
+        self.assertEqual(post.await_count, 1)
+
+    async def test_preview_only_uses_expected_hosts(self):
+        with patch.object(g.client, 'stream') as stream:
+            for url in ['http://127.0.0.1', 'https://ts1.mm.bing.net.evil.org/th?id=xyz',
+                        'https://img1.baidu.com/it/u=1,2/../../x', 'https://example.org/p.png']:
+                self.assertIsNone(await g.thumbnail(url))
+            stream.assert_not_called()
+
+    async def test_reject_all_and_timeout_are_different(self):
+        with patch.object(g, 'inspect_images', AsyncMock(side_effect=[[], TimeoutError()])):
+            self.assertEqual((await g.visual_search('星海传 许青', self.params))['results'], [])
+            result = await g.visual_search('星海传 许青', self.params)
+            self.assertEqual(result['results'], self.rows[1:])
+            self.assertTrue(all('visual_note' not in r for r in result['results']))
+
+    async def test_operator_preserved_and_no_extra_call_without_opt_in(self):
+        with patch.object(g, 'inspect_images', AsyncMock()) as inspect:
+            q = '星海传 许青 漫画 角色 site:example.org'
+            await g.visual_search(q, {})
+            self.search.assert_awaited_once_with(q, {})
+            inspect.assert_not_called()
+
+
 class RankChecks(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         g.routes.ids = {'rank'}

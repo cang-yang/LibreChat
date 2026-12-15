@@ -39,6 +39,14 @@ symbol index and line labels so the caller can request another range.
 Planning, reranking and quote selection use the configured New API account outside
 LibreChat per-user metering. Restrict web search to trusted accounts.
 
+Image searches with `research_model` can make one additional billable New API
+call per batch, outside per-user metering. The reviewer receives the query,
+source titles and up to five public Bing/Baidu thumbnails (256 KiB each),
+not the conversation. Only reviewed matches carry visual observations.
+An explicit no-match removes the candidates; unavailable review, including
+a 14 s timeout, leaves ordinary image results without observations. Page
+reads and `research:` requests never start a parallel image lookup.
+
 Queries go to SearXNG and public Exa; page reads use an isolated reader via a
 public-only proxy with Keenable as fallback. Public GitHub links use anonymous
 REST by default. GitHub MCP requires a dedicated public-only read token supplied
