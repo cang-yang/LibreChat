@@ -1,4 +1,5 @@
 """Offline contract checks: run in the built search image without production credentials."""
+import asyncio
 import os
 import json
 import time
@@ -88,6 +89,25 @@ class Checks(unittest.IsolatedAsyncioTestCase):
         result = await self.request()
         self.assertEqual(result['researchStatus'], 'partial')
         self.assertTrue(result['results'])
+        self.assertTrue(g.routes.available('text', 'astra'))
+
+    async def test_malformed_quote_does_not_disable_other_requests(self):
+        good = self.extract.return_value
+        bad = {**good, 'quotes': [{'source': 900, 'quote': 'short'}, *good['quotes']],
+               'missing': ['price'], 'follow': [1, 'invalid', {}, 1]}
+        g.page.side_effect = lambda url: 'body ' + url * 6 + '\n[Details](/item)'
+        self.extract.side_effect = [bad, good]
+        with patch.object(g, 'read_detail', AsyncMock(return_value=None)) as fetch:
+            results = await asyncio.gather(self.request(), self.request())
+            fetch.assert_awaited_once()
+        self.assertEqual(sorted(r['researchStatus'] for r in results), ['complete', 'partial'])
+        self.assertTrue(all(len(json.loads(r['notes'])['extracts']) == 2 for r in results))
+        self.assertTrue(g.routes.available('text', 'astra'))
+
+    async def test_invalid_plan_does_not_poison_route(self):
+        self.worker.side_effect = [ValueError('bad JSON'), ['primary', 'review']]
+        self.assertEqual((await self.request())['researchStatus'], 'partial')
+        self.assertEqual((await self.request())['researchStatus'], 'complete')
 
     async def test_timeout(self):
         self.worker.side_effect = TimeoutError

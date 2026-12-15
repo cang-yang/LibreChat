@@ -13,7 +13,7 @@ import httpx
 from fastapi import FastAPI, HTTPException, Request
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from capabilities import Routes
 
 
@@ -353,12 +353,6 @@ async def passages(q, rows):
     return list(selected.values())[:8]
 
 
-class Review(BaseModel):
-    quotes: list[Quote] = Field(max_length=8)
-    missing: list[str] = Field(max_length=8)
-    follow: list[int] = Field(max_length=2)
-
-
 def detail_links(rows):
     # Select only numbered same-host links from actual pages, never a model-supplied URL.
     seen = {row['url'].split('#')[0] for row in rows}
@@ -398,17 +392,30 @@ async def review(q, model, rows):
                          {'topic': q, 'sources': {i + 1: {'title': r['title'], 'text': r['content']}
                                                  for i, r in enumerate(rows)},
                           'links': {i: r['title'] for i, r in links.items()}}, 2000)
-    result = Review.model_validate(proposed)
+    if not isinstance(proposed, dict):
+        raise ValueError('Invalid evidence review')
+    # One malformed excerpt must not discard valid links, or disable a model for other users.
+    def items(key):
+        value = proposed.get(key)
+        return value[:16] if isinstance(value, list) else []
+
+    missing = [s.strip()[:160] for s in items('missing') if isinstance(s, str) and s.strip()][:8]
+    if not missing and proposed.get('missing') != []:
+        missing = ['Coverage unknown; check original pages.']
+    follow = [i for i in items('follow') if type(i) is int and i in links]
     verified = {}
-    for item in result.quotes:
+    for entry in items('quotes'):
+        try:
+            item = Quote.model_validate(entry)
+        except ValidationError:
+            continue
         if item.source > len(rows):
             continue
         original = ' '.join(rows[item.source - 1]['content'].split())
         quote = ' '.join(item.quote.split())
         if len(quote) >= 12 and quote in original:
             verified[item.source - 1] = quote
-    return verified, [s[:160] for s in result.missing], [
-        links[i] for i in dict.fromkeys(result.follow) if i in links and result.missing]
+    return verified, missing, [links[i] for i in dict.fromkeys(follow) if missing][:2]
 
 
 async def read_detail(row):
@@ -436,10 +443,13 @@ async def research(q, selected=None):
                 model = candidate
                 try:
                     return await plan(q, model)
-                except (httpx.HTTPError, ValueError, KeyError, TypeError, IndexError) as exc:
+                except httpx.HTTPError as exc:
                     routes.pause('text', model, exc)
                     if not isinstance(exc, httpx.HTTPStatusError) or exc.response.status_code not in (400, 404, 422):
                         break
+                except (ValueError, KeyError, TypeError, IndexError):
+                    print('invalid search plan')
+                    break
             return None
 
         initial, extra = await asyncio.gather(attempt('initial', discover(q, params), 12),
@@ -462,8 +472,10 @@ async def research(q, selected=None):
             try:
                 async with asyncio.timeout(25):
                     verified, missing, follow = await review(q, model, sources)
-            except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError, TimeoutError) as exc:
+            except (httpx.HTTPError, TimeoutError) as exc:
                 routes.pause('text', model, exc)
+            except (ValueError, TypeError, KeyError, IndexError):
+                print('invalid evidence review')
         domains = {urlsplit(sources[i]['url']).hostname.removeprefix('www.') for i in verified}
         complete = (not missing and len(groups) == 3 and all(g and g.get('results') for g in groups)
                     and len(domains) >= 2 and len(set(verified.values())) >= 2)
