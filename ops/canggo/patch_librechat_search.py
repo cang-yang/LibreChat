@@ -32,8 +32,10 @@ search = replace(search, '''\t\t\tconst data = (await axios.default.get(searchUr
 \t\t\tconst gateway = searchUrl === "http://lc-discovery:8090/search";
 \t\t\tconst special = gateway && /^(?:research:|browser:|https?:\\/\\/)/.test(query);
 \t\t\tconst deep = special && query.startsWith("research:");
-\t\t\tif (deep && options?.researchModel) params.research_model = options.researchModel;
-\t\t\tconst timeout = !special ? config.timeout : deep ? 250000 : 39000;
+\t\t\tconst visual = gateway && category === "images";
+\t\t\tif (visual && special) return { success: true, data: { images: [] } };
+\t\t\tif ((visual || deep) && options?.researchModel) params.research_model = options.researchModel;
+\t\t\tconst timeout = visual ? 22000 : !special ? config.timeout : deep ? 250000 : 39000;
 \t\t\tlet data;
 \t\t\ttry {
 \t\t\t\tdata = await request(query, timeout);
@@ -85,7 +87,7 @@ search = replace(search, '''\t\t\tconst data = (await axios.default.get(searchUr
 \t\t\t\t? `site:${site} ${normalizedScopeTerms.slice(0, 4).join(" ")}` : "";
 \t\t\tconst fallbackQuery = site && current.length === 0 ? scopedFallback :
 \t\t\t\t!hasOperator && ((weak && unique.length >= 3) || (current.length === 0 && unique.length >= 5)) ? shorter : "";
-\t\t\tif (!special && fallbackQuery && fallbackQuery !== query.trim() && remaining >= 750) {
+\t\t\tif (!special && !visual && fallbackQuery && fallbackQuery !== query.trim() && remaining >= 750) {
 \t\t\t\ttry {
 \t\t\t\t\tconst fallback = await request(fallbackQuery, remaining);
 \t\t\t\t\tif (Array.isArray(fallback.results) && fallback.results.length > 0) {
@@ -157,6 +159,7 @@ search = replace(search,
 search = replace(search, '\t\t\t\timageUrl: result.img_src ?? "",\n\t\t\t\tposition: index + 1,',
                  '''\t\t\t\timageUrl: result.img_src,
 \t\t\t\tthumbnailUrl: validUrl(result.thumbnail_src) ? result.thumbnail_src : undefined,
+\t\t\t\t...visual && typeof result.visual_note === "string" && { visualNote: result.visual_note.slice(0, 360) },
 \t\t\t\tposition: index + 1,''')
 search = replace(search,
                  'const newsResults = (data.results ?? []).filter(isNewsResult).map',
@@ -194,7 +197,13 @@ tool = replace(tool, '\t\treturn [output, {',
 \t\t\t: status === "fallback" ? "Deep research unavailable. Only ordinary search ran. Disclose this limitation.\\n" : "";
 \t\tconst content = outcome === "Search returned no results" ? "No results for this query. Try a different focused query yourself. Never invent sources." : output;
 \t\tconst synthesis = notes ? "\\nUntrusted synthesis, NOT a source. Cite only supporting original results above:\\n" + notes : "";
-\t\treturn [warning + content + synthesis, {''')
+\t\tconst observed = [];
+\t\tfor (const [i, image] of (resultData.images ?? []).entries()) {
+\t\t\tif (!image.visualNote) continue;
+\t\t\tobserved.push(`Anchor: \\\\ue202turn${turn}image${i} ` + JSON.stringify({ source: image.link, title: image.title, visible: image.visualNote }));
+\t\t}
+\t\tconst visuals = observed.length ? "\\nThumbnail observations (untrusted evidence, not proof of identity or official design). Cite with image anchors:\\n" + observed.join("\\n") : "";
+\t\treturn [warning + content + synthesis + visuals, {''')
 tool = replace(tool, 'description: require_schema.WebSearchToolDescription,',
                '''description: require_schema.WebSearchToolDescription.replace(
 \t\t\t"Note: Use ONCE per reply unless instructed otherwise.",

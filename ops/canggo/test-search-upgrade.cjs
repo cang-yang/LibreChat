@@ -84,6 +84,24 @@ async function verifyFallback() {
 }
 
 async function main() {
+  const { executeParallelSearches } = require('/app/node_modules/@librechat/agents/dist/cjs/tools/search/tool.cjs');
+  const gateway = createSearchAPI({ ...config, searxngInstanceUrl: 'http://lc-discovery:8090' });
+  for (const query of ['https://example.org/article', 'browser:https://example.org/', 'research:topic']) {
+    const skipped = await gateway.getSources({ query, type: 'images' });
+    assert.deepEqual(skipped.data?.images, [], 'Do not send page URLs to image search');
+  }
+  const parallel = await executeParallelSearches({
+    query: 'photo',
+    images: true,
+    logger: { debug() {} },
+    searchAPI: {
+      getSources: async ({ type }) => ({
+        success: true,
+        data: type === 'images' ? { images: [{ visualNote: 'red roof' }] } : { organic: [] },
+      }),
+    },
+  });
+  assert.equal(parallel.data.images[0].visualNote, 'red roof');
   const ranker = require('../../api/app/clients/tools/util/searchPassages');
   const detail = '[Harbor Tools](https://example.org/registry/54)';
   const sample = Array(26).fill('Page header').concat(detail);
