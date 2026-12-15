@@ -470,6 +470,22 @@ describe('ActivityPhaseGroup', () => {
     expect(screen.queryByTestId('phase-content')).not.toBeInTheDocument();
   });
 
+  test.each(['partial', 'fallback'])('shows %s research even with the panel closed', (status) => {
+    const attachment = {
+      type: Tools.web_search,
+      web_search: { researchStatus: status },
+    } as unknown as TAttachment;
+    render(
+      <ActivityPhaseGroup labelPart={labelPart} hasContent attachments={[attachment]}>
+        <div data-testid="phase-content" />
+      </ActivityPhaseGroup>,
+    );
+    const notice = screen.getByText(
+      status === 'partial' ? /Research was incomplete/ : /Standard search was used instead/,
+    );
+    expect(screen.getByTestId('activity-phase-panel')).not.toContainElement(notice);
+  });
+
   test('hoists a folded search call verticals out of the card', () => {
     /** The nested segment renders with `hideAttachments`, standing its own
      *  `WebSearch` verticals down for this hoist, and `AttachmentGroup` drops

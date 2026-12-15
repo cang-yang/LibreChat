@@ -240,13 +240,27 @@ export default function SearchVerticals({
 }): ReactElement | null {
   const localize = useLocalize();
   const { images, shopping, places } = collectSearchVerticals(attachments);
+  const states = attachments?.map((att) => {
+    const result = att.type === Tools.web_search ? att[Tools.web_search] : undefined;
+    return result && 'researchStatus' in result ? result.researchStatus : undefined;
+  });
+  const notice = states?.includes('fallback')
+    ? localize('com_ui_research_fallback')
+    : states?.includes('partial')
+      ? localize('com_ui_research_partial')
+      : null;
 
-  if (images.length === 0 && shopping.length === 0 && places.length === 0) {
+  if (!notice && images.length === 0 && shopping.length === 0 && places.length === 0) {
     return null;
   }
 
   return (
     <div className="my-1.5 space-y-2">
+      {notice && (
+        <p role="status" className="text-text-secondary text-sm">
+          {notice}
+        </p>
+      )}
       {images.length > 0 && (
         <ImageStrip images={images} label={localize('com_ui_web_search_images')} />
       )}

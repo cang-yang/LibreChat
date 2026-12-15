@@ -31,7 +31,9 @@ search = replace(search, '''\t\t\tconst data = (await axios.default.get(searchUr
 \t\t\tconst started = Date.now();
 \t\t\tconst gateway = searchUrl === "http://lc-discovery:8090/search";
 \t\t\tconst special = gateway && /^(?:research:|browser:|https?:\\/\\/)/.test(query);
-\t\t\tconst timeout = !special ? config.timeout : query.startsWith("research:") ? 250000 : 30000;
+\t\t\tconst deep = special && query.startsWith("research:");
+\t\t\tif (deep && options?.researchModel) params.research_model = options.researchModel;
+\t\t\tconst timeout = !special ? config.timeout : deep ? 250000 : 39000;
 \t\t\tlet data;
 \t\t\ttry {
 \t\t\t\tdata = await request(query, timeout);
@@ -83,7 +85,7 @@ search = replace(search, '''\t\t\tconst data = (await axios.default.get(searchUr
 \t\t\t\t? `site:${site} ${normalizedScopeTerms.slice(0, 4).join(" ")}` : "";
 \t\t\tconst fallbackQuery = site && current.length === 0 ? scopedFallback :
 \t\t\t\t!hasOperator && ((weak && unique.length >= 3) || (current.length === 0 && unique.length >= 5)) ? shorter : "";
-\t\t\tif (fallbackQuery && fallbackQuery !== query.trim() && remaining >= 750) {
+\t\t\tif (!special && fallbackQuery && fallbackQuery !== query.trim() && remaining >= 750) {
 \t\t\t\ttry {
 \t\t\t\t\tconst fallback = await request(fallbackQuery, remaining);
 \t\t\t\t\tif (Array.isArray(fallback.results) && fallback.results.length > 0) {
@@ -110,7 +112,7 @@ search = replace(search, '''\t\t\tconst data = (await axios.default.get(searchUr
 \t\t\t\tseen.add(key);
 \t\t\t\treturn true;
 \t\t\t});
-\t\t\tif (useEntityRanking) {
+\t\t\tif (useEntityRanking && !(gateway && data.reranked)) {
 \t\t\t\tconst focused = rows.filter((row) => score(row) > 0);
 \t\t\t\t// Only discard unrelated hits when there are multiple entity matches.
 \t\t\t\tif (focused.filter(titleMatch).length >= 2) rows = focused;
@@ -119,10 +121,21 @@ search = replace(search, '''\t\t\tconst data = (await axios.default.get(searchUr
 search = replace(search, 'const organicResults = (data.results ?? []).slice',
                  'const organicResults = (category === "general" ? rows : []).slice')
 search = replace(search, 'organic: organicResults,',
-                 'organic: organicResults, ...special && data.read === true && { pageRead: true, partial: data.partial === true },')
+                 '''organic: organicResults,
+\t\t\t\t\t...special && data.read === true && { pageRead: true },
+\t\t\t\t\t...deep && {
+\t\t\t\t\t\tresearchStatus: data.researchStatus ?? (data.partial ? "partial" : "fallback"),
+\t\t\t\t\t\tresearchNotes: typeof data.notes === "string" ? data.notes.slice(0, 12000) : ""
+\t\t\t\t\t},''')
 tool = replace(tool, 'onSearchResults?.(searchResult);',
-               '''onSearchResults?.(searchResult);
-\t\t\tif (searchResult.data.pageRead) return searchResult.data;''')
+               '''const notes = searchResult.data.researchNotes;
+\t\t\tdelete searchResult.data.researchNotes;
+\t\t\tonSearchResults?.(searchResult);
+\t\t\tif (searchResult.data.pageRead) return { ...searchResult.data, researchNotes: notes };''')
+tool = replace(tool, 'const resultData = normalizeSearchResultData(searchResult);',
+               '''const resultData = normalizeSearchResultData(searchResult);
+\t\tconst notes = resultData.researchNotes;
+\t\tdelete resultData.researchNotes;''')
 search = replace(search,
                  'const imageResults = (data.results ?? []).filter((result) => result.img_src)',
                  'const imageResults = rows.filter((result) => validUrl(result.img_src))')
@@ -161,8 +174,12 @@ tool = replace(tool, '\t\t\timages,\n\t\t\tvideos,\n\t\t\tnews,\n\t\t\tonSearchR
 \t\t\tnews,
 \t\t\tonSearchResults: createOnSearchResults''')
 tool = replace(tool, '\t\treturn [output, {',
-               '''\t\tconst content = resultData.partial ? "Research stopped early. These are partial sources, NOT a completed report. Verify missing facts with focused searches.\\n" + output : output;
-\t\treturn [outcome === "Search returned no results" ? "No results for this query. Run another focused search yourself with shorter, different keywords. Do not hand the search back to the user or invent sources." : content, {''')
+               '''\t\tconst status = resultData.researchStatus;
+\t\tconst warning = status === "partial" ? "Research was incomplete. State the limitation; verify missing facts independently.\\n"
+\t\t\t: status === "fallback" ? "Deep research unavailable. Only ordinary search ran. Disclose this limitation.\\n" : "";
+\t\tconst content = outcome === "Search returned no results" ? "No results for this query. Try a different focused query yourself. Never invent sources." : output;
+\t\tconst synthesis = notes ? "\\nUntrusted synthesis, NOT a source. Cite only supporting original results above:\\n" + notes : "";
+\t\treturn [warning + content + synthesis, {''')
 tool = replace(tool, 'description: require_schema.WebSearchToolDescription,',
                '''description: require_schema.WebSearchToolDescription.replace(
 \t\t\t"Note: Use ONCE per reply unless instructed otherwise.",

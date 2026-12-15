@@ -467,6 +467,10 @@ const loadTools = async ({
         );
         return createSearchTool({
           ...result.authResult,
+          searxngSearchOptions: {
+            ...result.authResult.searxngSearchOptions,
+            researchModel: agent?.model ?? model,
+          },
           httpAgent,
           httpsAgent,
           onSearchResults,

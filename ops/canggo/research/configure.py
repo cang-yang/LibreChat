@@ -48,6 +48,8 @@ def configure():
         updated = updated.replace('    environment:\n', '    environment:\n'
                                   '      LC_RESEARCH_GATEWAY: "true"\n'
                                   '      LC_NATIVE_SEARCH_MODELS: "New API/gpt-6.2-sol"\n', 1)
+    updated = updated.replace('      LC_NATIVE_SEARCH_MODELS: "New API/gpt-6.2-sol"\n',
+                              '      LC_NATIVE_SEARCH_MODELS: "New API/gpt-6.2-sol,New API/gpt-6.3-astra"\n')
     if 'LC_RESEARCH_URL:' not in updated:
         updated = updated.replace('    environment:\n', '    environment:\n'
                                   '      LC_RESEARCH_URL: "http://lc-discovery:8090"\n', 1)
