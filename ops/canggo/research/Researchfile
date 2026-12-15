@@ -1,11 +1,7 @@
 FROM ghcr.io/github/github-mcp-server@sha256:f8ee4dedc7d5c8cb32854ab91cc92a31c55a8a5510708cf8742e9f9427588ca6 AS github
 FROM python:3.12-slim
-ARG REV=1b7d2e80db9faa586165c60e09096dbbfd483a64
-RUN pip install --no-cache-dir 'langchain>=0.3.26,<0.4' 'langgraph>=0.5,<0.7' 'langchain-openai>=0.3.25,<0.4' 'langchain-mcp-adapters>=0.1.6,<0.2' 'mcp>=1.22,<2' 'tavily-python<1' 'fastapi<1' uvicorn aiohttp httpx
+RUN pip install --no-cache-dir 'mcp>=1.22,<2' 'fastapi<1' 'pydantic>=2,<3' uvicorn httpx
 WORKDIR /app
-RUN python -c "import io,urllib.request,tarfile; t=tarfile.open(fileobj=io.BytesIO(urllib.request.urlopen('https://codeload.github.com/langchain-ai/open_deep_research/tar.gz/'+ '$REV').read())); t.extractall('/tmp/repo',filter='data')" && \
-    cp -r /tmp/repo/*/src/open_deep_research . && cp /tmp/repo/*/LICENSE* ./ && rm -rf /tmp/repo && \
-    python -c "from open_deep_research.deep_researcher import deep_researcher"
 COPY --from=github /server/github-mcp-server /usr/local/bin/
 COPY gateway.py .
 USER 65534

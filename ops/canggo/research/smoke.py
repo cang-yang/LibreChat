@@ -38,8 +38,10 @@ def login():
     print('Authenticated temporary account', flush=True)
 
 
-def chat(text, enabled=True):
-    body = {'endpoint': 'New API', 'endpointType': 'custom', 'model': 'gpt-6.2-sol',
+def chat(text, enabled=True, expected=None):
+    model = os.getenv('SMOKE_MODEL', 'gpt-6.3-astra')
+    print('Testing', model, text[:45], flush=True)
+    body = {'endpoint': 'New API', 'endpointType': 'custom', 'model': model,
             'text': text, 'sender': 'User', 'isCreatedByUser': True,
             'parentMessageId': str(uuid.UUID(int=0)), 'messageId': str(uuid.uuid4()),
             'clientRequestId': str(uuid.uuid4()), 'timezone': 'Asia/Shanghai',
@@ -54,6 +56,24 @@ def chat(text, enabled=True):
     stream = session.get(base + '/agents/chat/stream/' + resp['streamId'], stream=True, timeout=320)
     stream.raise_for_status()
     seen = set()
+    def inspect(data):
+        if isinstance(data, list):
+            for part in data:
+                inspect(part)
+        if not isinstance(data, dict):
+            return
+        for k, value in data.items():
+            if k in ('organic', 'images') and isinstance(value, list) and value and k not in seen:
+                print(k, len(value), round(time.monotonic() - start, 1), flush=True)
+                seen.add(k)
+            if k == 'researchStatus' and isinstance(value, str) and value not in seen:
+                print('Research status', value, flush=True)
+                seen.add(value)
+            if k == 'type' and value in ('url_citation', 'web_search_call'):
+                seen.add(value)
+            if isinstance(value, (dict, list)):
+                inspect(value)
+
     for line in stream.iter_lines():
         if not line.startswith(b'data:'):
             continue
@@ -61,20 +81,21 @@ def chat(text, enabled=True):
             event = json.loads(line[5:])
         except ValueError:
             continue
-        for marker in (b'web_search_call', b'web_search', b'url_citation', b'"organic"', b'"images"', b'"pageRead"'):
-            if marker in line and marker not in seen:
-                seen.add(marker)
-                print('Event', marker.decode(), round(time.monotonic() - start, 1), flush=True)
+        inspect(event)
         if event.get('error'):
-            print('Error:', str(event.get('error'))[:125])
+            raise RuntimeError('Chat error: ' + str(event.get('error'))[:125])
         if event.get('final'):
             msg = event.get('responseMessage') or {}
             parts = msg.get('content') or []
             print('Final', round(time.monotonic()-start, 1), [p.get('type') for p in parts])
             print('Tools', [(str(p.get('tool_call', {}).get('name')), str(p.get('tool_call', {}).get('args'))[:95])
                             for p in parts if p.get('tool_call')])
-            print('Answer', (''.join(str(p.get('text', '')) for p in parts if p.get('type') == 'text') or
-                             str(msg.get('text', '')))[:680], flush=True)
+            answer = '\n'.join(str(p.get('text', '')) for p in parts if p.get('type') == 'text') or msg.get('text', '')
+            print('Evidence', sorted(seen), 'Answer', answer[:680], flush=True)
+            if not answer or msg.get('error') or (expected and expected not in answer):
+                raise RuntimeError('Missing answer or expected fact')
+            if not enabled and (seen or any(p.get('tool_call') for p in parts)):
+                raise RuntimeError('Unexpected external activity')
             return
     raise RuntimeError('Missing final chat event')
 
@@ -88,14 +109,16 @@ if __name__ == '__main__':
             state.unlink()
             print('Deleted temporary account:', r.status_code)
         elif case == 'off':
-            chat('请只回复数字 19+4 的结果。', False)
+            chat('请只回复数字 19+4 的结果。', False, '23')
         elif case == 'git':
-            chat('请实际读取 https://github.com/LibreChat-AI/LibreChat/blob/main/package.json，告诉我里面的 name、version 和 create-user 脚本原文。只回答三项和来源。')
+            chat('请实际读取 https://github.com/LibreChat-AI/LibreChat/blob/main/package.json，告诉我里面的 name、version 和 create-user 脚本原文。只回答三项和来源。', expected='node config/create-user.js')
         elif case == 'cn':
             chat('帮我全网搜一下《日月同错》里的白小小是谁，配图和来源。100 字以内。')
         elif case == 'native':
-            chat('请使用上游自带的网页搜索查一下 Python 官方文档中 dict.get 在键不存在时默认返回什么，只给出答案和可核实链接。')
+            chat('查一下 Python 官方文档，dict.popitem 从哪个版本起保证后进先出？只给版本号和官方链接。', expected='3.7')
         elif case == 'deep':
-            chat('请做一次深度研究，使用联网工具的 research: 模式交叉核对 LibreChat 官方文档中内置网页搜索与 MCP 的区别。先说一句初步发现，核实后仅给简要结论和两个官方链接。')
+            chat('帮我深入调查一下 LibreChat 自带的联网搜索和接入 Exa MCP 有什么区别，结合官方文档和社区的实际反馈，个人自建只选一个的话你推荐哪种？给出处，300 字以内。')
         elif case == 'browser':
-            chat('请用联网搜索的 browser: 模式打开 https://quotes.toscrape.com/js/，告诉我页面动态加载的第一条引言的作者和前两个单词，附链接。')
+            chat('https://quotes.toscrape.com/js/ 这个页面第一条引言的作者是谁？只给英文名、前两个单词和链接。', expected='Einstein')
+        else:
+            raise ValueError('Unknown test case')
