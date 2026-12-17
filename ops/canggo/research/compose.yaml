@@ -6,6 +6,8 @@ services:
       dockerfile: Researchfile
     image: lc-research:1
     restart: unless-stopped
+    volumes:
+      - ./.providers:/run/discovery:ro
     environment:
       OPENAI_BASE_URL: https://canggo.com/v1
       OPENAI_API_KEY: ${LC_NEW_API_KEY:?missing New API key}

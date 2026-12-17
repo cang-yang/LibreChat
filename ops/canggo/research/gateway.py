@@ -9,6 +9,7 @@ import re
 import secrets
 from collections import OrderedDict
 from hashlib import sha256
+from pathlib import Path
 from urllib.parse import urlsplit, unquote, urljoin
 
 import httpx
@@ -31,7 +32,9 @@ routes = Routes(client, os.environ['OPENAI_BASE_URL'], os.environ['OPENAI_API_KE
 heavy = asyncio.Semaphore(2)
 git_slots = asyncio.Semaphore(3)
 vision_slots = asyncio.Semaphore(2)
-exa_retry_at = 0.0
+provider_file = Path('/run/discovery/keys.json')
+provider_keys = json.loads(provider_file.read_text()) if provider_file.is_file() else {}
+retry_at = {}
 recent_scoped = OrderedDict()
 
 
@@ -63,51 +66,72 @@ async def attempt(name, task, timeout=9):
 SITE = re.compile(r'(?i)(?:^|\s)site:([\w.-]+)(/[^\s]*)?')
 
 
-async def exa(query):
-    global exa_retry_at
-    if asyncio.get_running_loop().time() < exa_retry_at:
-        return []
-    scopes = SITE.findall(query)
-    name = 'web_search_advanced_exa' if scopes else 'web_search_exa'
-    args = {'query': query, 'numResults': 6}
-    url = 'https://mcp.exa.ai/mcp'
-    if scopes:
-        url += '?tools=' + name
-        args['includeDomains'] = list(dict.fromkeys(h.lower() for h, _ in scopes))
-        # Keep site paths in the query: a forum's path may be its only subject identifier.
-        if not any(path for _, path in scopes):
-            args['query'] = SITE.sub(' ', query).strip() or query
-    r = await client.post(url, headers={'Accept': 'application/json, text/event-stream'},
-                          json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
-                                'params': {'name': name, 'arguments': args}})
-    if r.status_code == 429:
+async def provider_request(provider, endpoint, payload):
+    # Only send each key to its fixed provider. Never log arguments or response bodies.
+    token = provider_keys.get(provider)
+    clock = asyncio.get_running_loop().time
+    if not token or clock() < retry_at.get(provider, 0):
+        return None
+    origin = {'exa': 'https://api.exa.ai', 'keenable': 'https://api.keenable.ai/v1'}[provider]
+    start = clock()
+    r = await client.post(origin + endpoint, headers={'X-API-Key': token},
+                          json=payload, follow_redirects=False, timeout=5)
+    print('provider', provider, endpoint, r.status_code, 'ms', int((clock() - start) * 1000))
+    if r.status_code in (401, 402, 403, 429):
         delay = r.headers.get('retry-after', '').strip()
         seconds = max(60, min(int(delay), 86400)) if re.fullmatch(r'[0-9]{1,9}', delay) else 900
-        exa_retry_at = asyncio.get_running_loop().time() + seconds
-        print('exa cooldown', seconds)
-        return []
+        retry_at[provider] = clock() + seconds
+        print(provider, 'cooldown', seconds)
+        return None
     r.raise_for_status()
-    body = r.content.decode('utf-8')
-    msg = json.loads(next((l[5:] for l in body.split('\n') if l.startswith('data:')), body))
+    return r.json()['results']
+
+
+def normalize_results(provider, rows):
     results = []
-    for content in msg['result']['content']:
-        text = content.get('text', '').strip()
-        if text.startswith('{'):
-            for row in json.loads(text).get('results', [])[:6]:
-                link = row.get('url') or row.get('id')
-                if not isinstance(link, str) or not valid(link):
-                    continue
-                snippet = row.get('text') or row.get('summary') or ' '.join(row.get('highlights') or [])
-                results.append({'url': link, 'title': str(row.get('title') or '')[:240],
-                                'content': snippet[:1300], 'engine': 'exa'})
+    for row in rows[:6]:
+        if not isinstance(row, dict) or not isinstance(row.get('url'), str) or not valid(row['url']):
             continue
-        for part in re.split(r'(?m)^Title: ', text)[1:]:
-            link = re.search(r'(?m)^URL: (\S+)', part)
-            if link and valid(link[1]):
-                snippet = re.split(r'(?m)^(?:Highlights|Text|Summary):\s*', part, maxsplit=1)
-                results.append({'url': link[1], 'title': part.split('\n')[0][:240], 'engine': 'exa',
-                                'content': snippet[-1][:1300] if len(snippet) > 1 else ''})
-    return results[:6]
+        highlights = row.get('highlights')
+        text = ' '.join(h for h in highlights if isinstance(h, str)) if isinstance(highlights, list) else ''
+        snippet = text or row.get('snippet') or row.get('text') or ''
+        if not isinstance(snippet, str):
+            continue
+        # Some index entries contain escaped page markup rather than extracted text.
+        snippet = re.sub(r'\\u003[cC].{0,200}?\\u003[eE]', ' ', snippet[:4000])
+        results.append({'url': row['url'], 'title': str(row.get('title') or '')[:240],
+                        'content': snippet.strip()[:1300], 'engine': provider})
+    return results
+
+
+def scoped_terms(query, scopes):
+    # APIs take hostnames, not site:path operators. Retain path identifiers
+    # as terms and enforce the exact URL boundary after retrieval.
+    terms = SITE.sub(' ', query).strip()
+    if len(scopes) == 1 and scopes[0][1]:
+        terms += ' ' + ' '.join(re.findall(r'[\w-]{2,}', scopes[0][1]))
+    return terms.strip() or query
+
+
+async def exa(query):
+    scopes = SITE.findall(query)
+    args = {'query': query, 'numResults': 6, 'type': 'auto', 'contents': {'highlights': True}}
+    if scopes:
+        args['includeDomains'] = list(dict.fromkeys(h.lower() for h, _ in scopes))
+        if len(scopes) == 1 or not any(path for _, path in scopes):
+            args['query'] = scoped_terms(query, scopes)
+    rows = await provider_request('exa', '/search', args)
+    return normalize_results('exa', rows) if rows is not None else None
+
+
+async def keenable(query):
+    args = {'query': query, 'max_results': 6, 'snippet_max_length': 1300}
+    scopes = SITE.findall(query)
+    if len(scopes) == 1 and SITE.sub(' ', query).strip():
+        args['site'] = scopes[0][0]
+        args['query'] = scoped_terms(query, scopes)
+    rows = await provider_request('keenable', '/search', args)
+    return normalize_results('keenable', rows) if rows is not None else None
 
 
 async def searx_search(query, options):
@@ -252,22 +276,71 @@ async def request_order(query, documents, timeout):
 
 
 def prioritize_direct(q, rows):
-    # Prefer exact subject headings to search pages and indexes without changing
-    # the ranker's relative order for other results.
+    # Use adjacent character pairs for multi-term Chinese queries: names can
+    # be split across a listing's title, branch label and address.
     def words(s):
         return ' '.join(re.findall(r'\w+', s.casefold()))
-    subject = words(SITE.sub(' ', q))
+    terms = SITE.sub(' ', q)
+    subject = words(terms)
     if len(subject) < 4:
         return rows
+
+    # Preserve entity qualifiers in keyword-style queries. An unrelated brand
+    # matching only generic intent words should not outrank an exact local hit.
+    tokens = re.findall(r'[\u3400-\u9fff]{2,}', terms)
+    pairs = {s[i:i+2] for s in tokens for i in range(len(s)-1)} if 2 <= len(tokens) <= 8 else set()
 
     def priority(row):
         path = urlsplit(row['url']).path.rstrip('/')
         if re.search(r'/(?:search|search\.html|search\.php)$', path, re.I):
-            return 2
+            return 1
         title = words(str(row.get('title') or ''))
-        return 0 if title == subject or title.startswith(subject + ' ') else 1
+        if title == subject or title.startswith(subject + ' '):
+            return -10000
+        text = title + ' ' + str(row.get('content') or '')
+        return -sum(2 if pair in title else 1 for pair in pairs if pair in text)
 
-    return sorted(rows, key=priority)
+    # Preserve alternate versions for explicit version comparisons, but avoid
+    # filling the first page with translations of a single document.
+    primary, alternates, seen = [], [], set()
+    for row in sorted(rows, key=priority):
+        u = urlsplit(row['url'])
+        host = u.hostname.removeprefix('www.')
+        title = ' '.join(str(row.get('title') or '').casefold().split())
+        path = re.sub(r'^/(?:[a-z]{2}(?:-[a-zA-Z]{2})?/)?v?\d+(?:\.\d+)*/', '/', u.path)
+        identities = []
+        if len(title) >= 12:
+            identities.append((host, 'title', title))
+        if path != u.path and path.endswith('.html') and not u.query:
+            identities.append((host, 'doc', path))
+        if any(identity in seen for identity in identities):
+            alternates.append(row)
+        else:
+            primary.append(row)
+            seen.update(identities)
+    return primary + alternates
+
+
+async def search_sources(q, params, matches, grace=2):
+    metadata = {}
+
+    async def local():
+        response = await searx_search(q, params)
+        metadata.update(response)
+        return response.get('results') or []
+
+    async with asyncio.TaskGroup() as group:
+        tasks = [group.create_task(attempt(name, call, limit), name=name) for name, call, limit in (
+            ('exa', exa(q), 5), ('keenable', keenable(q), 5), ('searxng', local(), 6))]
+        done, pending = await asyncio.wait(tasks, timeout=grace)
+        if pending and len(done) == 2:
+            # Don't cut off a slow index if the fast ones missed a constrained search.
+            hits = [{row['url'] for row in (task.result() or []) if matches(row)} for task in done]
+            if all(hits) and len(set.union(*hits)) >= 6:
+                for task in pending:
+                    print('slow source skipped', task.get_name())
+                    task.cancel()
+    return metadata, [None if task.cancelled() else task.result() for task in tasks]
 
 
 async def discover(q, params):
@@ -276,15 +349,6 @@ async def discover(q, params):
     start = asyncio.get_running_loop().time()
     if routes.refresh_at <= start:
         asyncio.create_task(routes.catalog())
-    if params.get('time_range') or params.get('local_only') == '1':
-        # Keep date-scoped queries local, but still enforce the source and path below.
-        external, local = [], await searx_search(q, params)
-    else:
-        external, local = await asyncio.gather(attempt('exa', exa(q), 6),
-                                               attempt('searxng', searx_search(q, params), 10.5))
-    unavailable = not external and local is None
-    result = local or {}
-    groups = [external or [], result.get('results') or []]
     scopes = SITE.findall(q)
     cache_key = None
     if scopes and not params.get('time_range') and params.get('local_only') != '1':
@@ -294,13 +358,22 @@ async def discover(q, params):
         while recent_scoped and next(iter(recent_scoped.values()))[0] <= start:
             recent_scoped.popitem(last=False)
     def matches(row):
-        if not valid(row.get('url') or ''):
+        if not isinstance(row, dict) or not valid(row.get('url') or ''):
             return False
         u = urlsplit(row['url'])
         return not scopes or any(
             (u.hostname == h.lower() or u.hostname.endswith('.' + h.lower()))
             and (not p or u.path == p.rstrip('/') or u.path.startswith(p.rstrip('/') + '/'))
             for h, p in scopes)
+
+    if params.get('time_range') or params.get('local_only') == '1':
+        result = await searx_search(q, params)
+        groups = [[], [], result.get('results') or []]
+        unavailable = False
+    else:
+        result, sources = await search_sources(q, params, matches)
+        unavailable = all(rows is None for rows in sources)
+        groups = [rows or [] for rows in sources]
 
     # Some engines ignore a site operator with a path. Use the path's identifiers
     # as search terms, then enforce the original path on every candidate.
@@ -315,7 +388,7 @@ async def discover(q, params):
             alternate = f'site:{host} {identifiers} {terms}'
             recovered = await attempt('scope retry', searx_search(alternate, params), min(remaining, 4))
             if recovered:
-                groups[1] = recovered.get('results') or []
+                groups[-1] = recovered.get('results') or []
     rows = {}
     for idx in range(max(map(len, groups))):
         for group in groups:
@@ -325,7 +398,10 @@ async def discover(q, params):
             if not matches(row):
                 continue
             u = urlsplit(row['url'])
-            rows.setdefault((u.hostname, u.path.rstrip('/'), u.query), row)
+            identity = (u.hostname.removeprefix('www.'), u.path.rstrip('/'), u.query)
+            old = rows.get(identity)
+            if old is None or (not old.get('content') and row.get('content')):
+                rows[identity] = row
     ordered = list(rows.values())
     if not ordered and cache_key in recent_scoped:
         _, cached = recent_scoped[cache_key]
@@ -341,8 +417,8 @@ async def discover(q, params):
         order = await attempt('ranking', ranked_indices(q, docs), min(2.5, remaining))
         if order:
             ordered = [ordered[i] for i in order] + ordered[len(order):]
-    print('search exa=%d local=%d merged=%d ranked=%s' % (
-        len(groups[0]), len(groups[1]), len(ordered), bool(order)))
+    print('search exa=%d keenable=%d local=%d merged=%d ranked=%s' % (
+        len(groups[0]), len(groups[1]), len(groups[2]), len(ordered), bool(order)))
     ordered = prioritize_direct(q, ordered)
     if cache_key and ordered:
         recent_scoped.pop(cache_key, None)
@@ -523,14 +599,13 @@ async def page(url, browser=False, auto=False):
         if rendered:
             return rendered
     try:
-        r = await client.get('https://api.keenable.ai/v1/fetch/public', params={'url': url},
-                             headers={'X-Keenable-Title': 'LibreChat'}, timeout=6)
-        r.raise_for_status()
-        body = r.json()
-    except (httpx.HTTPError, ValueError) as exc:
+        rows = await provider_request('keenable', '/fetch', {'urls': [url]})
+        if not rows or rows[0].get('error'):
+            raise HTTPException(502)
+        text = rows[0].get('content')
+    except (httpx.HTTPError, ValueError, KeyError, TypeError, AttributeError) as exc:
         raise HTTPException(504 if isinstance(exc, httpx.TimeoutException) else 502) from None
-    text = body.get('markdown') or body.get('content') or body.get('text')
-    if empty_shell(text) or len(text) < 50:
+    if not isinstance(text, str) or len(text) < 50 or empty_shell(text):
         raise HTTPException(502)
     print('keenable fallback')
     return text[:65000]

@@ -1,4 +1,5 @@
 .env
+.providers/
 .smoke-account
 *.log
 *.jsonl

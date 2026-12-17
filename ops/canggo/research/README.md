@@ -5,6 +5,14 @@ containing only `SEARCH_SERVICE_TOKEN=` followed by a new random 32-byte hex
 value. Do not store provider credentials there. The parent `.env` supplies the
 existing `LC_NEW_API_KEY`. No public port or additional chat endpoint is needed.
 
+For authenticated web results, create `research/.providers/keys.json` on the
+server only, with optional `exa` and `keenable` string keys. Use a dedicated
+free account for each, no payment method or automatic top-up. Use root:65534
+ownership, mode 0710 for the directory and 0440 for the file. Only `search`
+mounts this directory, read-only. Recreate `search` after a key change.
+Without the file, discovery uses SearXNG alone. Never put keys in build
+arguments, images, URLs, or chat client settings.
+
 From `/opt/librechat`, after reviewing the endpoint and model in compose.yaml:
 
 ```sh
@@ -49,8 +57,13 @@ An explicit no-match removes the candidates; unavailable review, including
 a 14 s timeout, leaves ordinary image results without observations. Page
 reads and `research:` requests never start a parallel image lookup.
 
-Queries go to SearXNG and public Exa; page reads use an isolated reader via a
-public-only proxy with Keenable as fallback. Public GitHub links use anonymous
+Ordinary web queries go to SearXNG and the configured providers in parallel.
+One such lookup can consume one Exa Auto and one Keenable search request.
+Date-limited, local-only and image queries stay on SearXNG. A 401, 402, 403 or
+429 pauses only that provider; there is no account rotation or anonymous retry.
+Page reads use an isolated reader via a public-only proxy with authenticated
+Keenable as fallback. Only send public queries and URLs to search providers.
+Public GitHub links use anonymous
 REST by default. GitHub MCP requires a dedicated public-only read token supplied
 to the search service independently. Never provide a personal developer token.
 Never run the reader outside the isolated network. Never expose Squid publicly.

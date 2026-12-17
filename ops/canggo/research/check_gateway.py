@@ -316,6 +316,8 @@ class RankChecks(unittest.IsolatedAsyncioTestCase):
 class SourceChecks(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
         g.recent_scoped.clear()
+        self.enterContext(patch.object(g, 'retry_at', {}))
+        self.enterContext(patch.object(g, 'provider_keys', {}))
 
     async def test_recent_results_only_backstop_identical_undated_scope(self):
         q = 'site:forum.org example'
@@ -353,17 +355,19 @@ class SourceChecks(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(local.await_count, 4)
 
     async def test_quota_cooldown_and_local_only_checks(self):
-        with patch.object(g, 'exa_retry_at', 0), \
-                patch.object(g.client, 'post', AsyncMock(return_value=httpx.Response(
+        g.provider_keys.update(exa='test', keenable='other')
+        with patch.object(g.client, 'post', AsyncMock(return_value=httpx.Response(
                     429, headers={'retry-after': '7200'}))) as post:
-            self.assertEqual(await g.exa('one'), [])
-            self.assertGreater(g.exa_retry_at, time.monotonic() + 7100)
-            self.assertEqual(await g.exa('two'), [])
+            self.assertIsNone(await g.exa('one'))
+            self.assertGreater(g.retry_at['exa'], time.monotonic() + 7100)
+            self.assertNotIn('keenable', g.retry_at)
+            self.assertIsNone(await g.exa('two'))
             post.assert_awaited_once()
-        with patch.object(g, 'exa', AsyncMock()) as external, \
+        with patch.object(g.client, 'post', AsyncMock()) as external, \
                 patch.object(g, 'searx_search', AsyncMock(return_value={})), \
                 patch.object(g.routes, 'refresh_at', float('inf')):
             await g.discover('test', {'local_only': '1'})
+            await g.discover('test', {'time_range': 'week'})
             external.assert_not_called()
 
     async def test_community_fallback_is_exact_and_never_passes_for_a_page_read(self):
@@ -403,20 +407,100 @@ class SourceChecks(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(found['results'], rows[1:])
             other.assert_not_awaited()
 
-    async def test_scoped_mcp_and_path_boundary(self):
+    async def test_scoped_exa_and_path_boundary(self):
+        g.provider_keys['exa'] = 'account'
         rows = [{'title': 'Thread', 'url': 'https://forum.org/app/12/thread', 'highlights': ['evidence']},
                 {'url': 'https://forum.org/app/123/thread'}, {'url': 'https://other.org/app/12'}]
-        reply = {'result': {'content': [{'text': json.dumps({'results': rows})}]}}
-        response = httpx.Response(200, request=httpx.Request('POST', 'https://mcp.exa.ai'),
-                                  text='data: ' + json.dumps(reply))
+        response = httpx.Response(200, request=httpx.Request('POST', 'https://api.exa.ai/search'),
+                                  json={'results': rows})
         with patch.object(g.client, 'post', AsyncMock(return_value=response)) as post, \
                 patch.object(g, 'searx_search', AsyncMock(return_value={'results': [{'url': 'http:///go/v1/a'}]})), \
                 patch.object(g.routes, 'refresh_at', float('inf')):
             result = await g.discover('site:forum.org/app/12 item', {})
-        args = post.call_args.kwargs['json']['params']['arguments']
+        self.assertEqual(post.call_args.args[0], 'https://api.exa.ai/search')
+        self.assertEqual(post.call_args.kwargs['headers'], {'X-API-Key': 'account'})
+        args = post.call_args.kwargs['json']
         self.assertEqual(args['includeDomains'], ['forum.org'])
-        self.assertEqual(args['query'], 'site:forum.org/app/12 item')
+        self.assertEqual(args['query'], 'item app 12')
         self.assertEqual([row['content'] for row in result['results']], ['evidence'])
+
+    async def test_independent_providers_recover_and_keep_scope(self):
+        g.provider_keys.update(exa='account', keenable='other')
+        def handle(request):
+            self.assertNotIn('account', str(request.url))
+            if request.url.host == 'api.exa.ai':
+                self.assertEqual(request.headers['X-API-Key'], 'account')
+                return httpx.Response(402)
+            self.assertEqual(request.headers['X-API-Key'], 'other')
+            self.assertEqual(request.url.path, '/v1/search')
+            self.assertEqual(json.loads(request.content)['site'], 'forum.org')
+            return httpx.Response(200, json={'results': [
+                {'url': 'https://forum.org/app/12/thread', 'snippet': 'evidence'},
+                {'url': 'https://forum.org/app/123'}, {'url': 'https://other.org/'},
+                None, {'url': 'http://127.0.0.1'}]})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as c:
+            with patch.object(g, 'client', c), patch.object(g.routes, 'refresh_at', float('inf')), \
+                    patch.object(g, 'searx_search', AsyncMock(side_effect=TimeoutError)):
+                result = await g.discover('site:forum.org/app/12 item', {})
+        self.assertEqual([r['content'] for r in result['results']], ['evidence'])
+        self.assertIn('exa', g.retry_at)
+        self.assertNotIn('keenable', g.retry_at)
+
+    async def test_fetch_reads_nested_results_and_rejects_page_errors(self):
+        g.provider_keys['keenable'] = 'reader-only'
+        async def fetch(url, **kw):
+            if url.startswith('http://reader:'):
+                self.assertNotIn('headers', kw)
+                return httpx.Response(502)
+            self.assertEqual(url, 'https://api.keenable.ai/v1/fetch')
+            self.assertFalse(kw['follow_redirects'])
+            self.assertEqual(kw['headers'], {'X-API-Key': 'reader-only'})
+            item = {'content': 'evidence ' * 25}
+            if kw['json']['urls'][0].endswith('error'):
+                item['error'] = 'failed'
+            return httpx.Response(200, request=httpx.Request('POST', url), json={'results': [item]})
+        with patch.object(g.client, 'post', fetch):
+            self.assertEqual(await g.page('https://example.org/a'), 'evidence ' * 25)
+            with self.assertRaises(g.HTTPException):
+                await g.page('https://example.org/error')
+
+    async def test_duplicate_results_keep_non_empty_excerpt(self):
+        rows = [{'url': 'https://www.example.org/story', 'content': ''}]
+        local = [{'url': 'https://example.org/story/', 'content': 'body'}]
+        with patch.object(g, 'exa', AsyncMock(return_value=rows)), \
+                patch.object(g.routes, 'refresh_at', float('inf')), \
+                patch.object(g, 'searx_search', AsyncMock(return_value={'results': local})):
+            result = await g.discover('story', {})
+        self.assertEqual(result['results'], local)
+
+    async def test_slow_provider_only_skipped_with_enough_matching_sources(self):
+        async def slow(*args):
+            await asyncio.sleep(.1)
+            return {'results': [{'url': 'https://forum.org/thread'}], 'query': 'term'}
+
+        rows = [{'url': f'https://example.org/{i}'} for i in range(6)]
+        with patch.object(g, 'exa', AsyncMock(return_value=rows[:3])), \
+                patch.object(g, 'keenable', AsyncMock(return_value=rows[3:])), \
+                patch.object(g, 'searx_search', slow):
+            _, sources = await g.search_sources('term', {}, lambda row: True, grace=.01)
+            self.assertIsNone(sources[-1])
+            metadata, sources = await g.search_sources('term', {}, lambda row: 'forum' in row['url'], grace=.01)
+            self.assertEqual(metadata['query'], 'term')
+            self.assertEqual(sources[-1][0]['url'], 'https://forum.org/thread')
+
+    def test_qualified_subject_over_intent_only(self):
+        rows = [{'url': 'https://a.org', 'title': '其他品牌加盟费'},
+                {'url': 'https://b.org', 'title': '杭州 东街面馆'},
+                {'url': 'https://c.org', 'title': '杭州 东街面馆 分店'}]
+        self.assertEqual(g.prioritize_direct('杭州 东街面馆 加盟费', rows)[0], rows[1])
+
+    def test_split_branch_and_alternate_docs(self):
+        rows = [{'url': 'https://a.org', 'title': '西城面馆 总店 加盟费'},
+                {'url': 'https://b.org', 'title': '枫叶面馆（春风路总店）', 'content': '苏州'}]
+        self.assertEqual(g.prioritize_direct('苏州 春风路枫叶面馆 总店 加盟费', rows)[0], rows[1])
+        rows = [{'url': 'https://docs.org/' + path} for path in
+                ['en/3.2/guide.html', 'fr/3.2/guide.html', '3.2/reference.html']]
+        self.assertEqual(g.prioritize_direct('guide function', rows), [rows[0], rows[2], rows[1]])
 
     async def test_footer_is_not_a_page(self):
         footer = '[Privacy](https://example.org/privacy)' * 8 + ' Copyright'
