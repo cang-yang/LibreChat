@@ -314,6 +314,32 @@ class RankChecks(unittest.IsolatedAsyncioTestCase):
 
 
 class SourceChecks(unittest.IsolatedAsyncioTestCase):
+    async def test_community_fallback_is_exact_and_never_passes_for_a_page_read(self):
+        url = 'https://tieba.baidu.com/p/123456?x=private'
+        rows = [{'url': 'https://tieba.baidu.com/p/1234567', 'content': 'wrong thread ' * 10},
+                {'url': 'https://other.org/p/123456', 'content': 'wrong host ' * 10},
+                {'url': 'https://tieba.baidu.com/p/123456', 'content': 'actual excerpt ' * 5}]
+        with patch.object(g, 'searx_search', AsyncMock(return_value={'results': rows})) as search, \
+                patch.object(g.client, 'post', AsyncMock(return_value=httpx.Response(502))) as read, \
+                patch.object(g.client, 'get', AsyncMock()) as external:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=g.app), base_url='http://test') as c:
+                r = await c.get('/search', params={'q': url}, headers={'X-API-Key': 'test'})
+                self.assertEqual(r.json()['readStatus'], 'index')
+                self.assertIn('actual excerpt', r.json()['results'][0]['content'])
+                self.assertIn('仅索引摘要', r.json()['results'][0]['title'])
+                self.assertNotIn('private', search.await_args.args[0])
+                self.assertEqual(read.await_count, 1)
+                external.assert_not_called()
+                with self.assertRaises(g.HTTPException):
+                    await g.page(url)
+                search.assert_awaited_once()
+
+    def test_no_thread_substitution_for_comment_or_other_host(self):
+        url = 'https://www.reddit.com/r/demo/comments/ab1234/topic/'
+        self.assertEqual(g.thread_key(url), ('reddit.com', 'ab1234'))
+        self.assertIsNone(g.thread_key(url + 'comment1'))
+        self.assertIsNone(g.thread_key('https://tieba.baidu.com.example.org/p/123456'))
+
     async def test_dates_preserve_site_boundaries_even_when_local_engine_ignores_them(self):
         rows = [{'url': 'https://news.org/other'}, {'url': 'https://forum.org/app/2/post'}]
         with patch.object(g, 'exa', AsyncMock(return_value=[])) as other, \

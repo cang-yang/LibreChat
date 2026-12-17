@@ -232,6 +232,7 @@ test('both callback paths emit the saved image without saving twice', async () =
   const calls = [];
   const exports = load(callbacks, {
     nanoid: {},
+    './hostedSearch': require('../../api/server/controllers/agents/hostedSearch'),
     '@librechat/data-schemas': {},
     'librechat-data-provider': {},
     '@librechat/agents': {},

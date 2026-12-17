@@ -58,14 +58,21 @@ def chat(text, enabled=True, expected=None):
     seen = set()
     links = set()
     first_result = None
+    hosted_steps = 0
     def inspect(data):
-        nonlocal first_result
+        nonlocal first_result, hosted_steps
         if isinstance(data, list):
             for part in data:
                 inspect(part)
         if not isinstance(data, dict):
             return
         for k, value in data.items():
+            if k == 'hostedActions' and isinstance(value, int) and value > hosted_steps:
+                hosted_steps = value
+                seen.add('hosted')
+                if first_result is None:
+                    first_result = round(time.monotonic() - start, 1)
+                print('Hosted steps', hosted_steps, round(time.monotonic() - start, 1), flush=True)
             if k in ('link', 'url') and isinstance(value, str) and value.startswith('https://'):
                 links.add(value)
             if k in ('organic', 'images') and isinstance(value, list) and value and k not in seen:
@@ -104,7 +111,8 @@ def chat(text, enabled=True, expected=None):
             if not enabled and (seen or any(p.get('tool_call') for p in parts)):
                 raise RuntimeError('Unexpected external activity')
             return {'answer': answer, 'seconds': round(time.monotonic() - start, 1),
-                    'first_result': first_result, 'events': sorted(seen), 'links': sorted(links)[:40],
+                    'first_result': first_result, 'hosted_steps': hosted_steps,
+                    'events': sorted(seen), 'links': sorted(links)[:40],
                     'parts': [p.get('type') for p in parts]}
     raise RuntimeError('Missing final chat event')
 

@@ -383,6 +383,41 @@ def empty_shell(text):
     return False
 
 
+def community_host(url):
+    host = urlsplit(url).hostname or ''
+    return host in ('reddit.com', 'www.reddit.com', 'old.reddit.com', 'tieba.baidu.com',
+                    'www.tieba.com', 'tieba.com')
+
+
+def thread_key(url):
+    if not valid(url) or not community_host(url):
+        return None
+    u = urlsplit(url)
+    if u.hostname in ('tieba.baidu.com', 'www.tieba.com', 'tieba.com'):
+        match = re.fullmatch(r'/p/([0-9]{5,20})/?', u.path)
+        if match:
+            return 'tieba.baidu.com', match[1]
+    else:
+        match = re.fullmatch(r'/(?:r/[\w-]+/)?comments/([a-z0-9]{4,14})(?:/[^/]*)?/?', u.path)
+        if match:
+            return 'reddit.com', match[1]
+    return None
+
+
+async def indexed_thread(key):
+    domain, identifier = key
+    results = await searx_search(f'site:{domain} "{identifier}"', {'language': 'all', 'safesearch': 1})
+    for row in results.get('results', []):
+        if thread_key(row.get('url') or '') != key:
+            continue
+        snippet = (row.get('content') or '').strip()
+        if len(snippet) >= 24 and not empty_shell(snippet):
+            return {**row, 'title': '仅索引摘要 · ' + str(row.get('title') or domain)[:180],
+                    'content': '未读取到原帖正文或完整评论，以下仅为该帖的索引摘要，不可当作已核实的原文：'
+                               + snippet[:1200]}
+    return None
+
+
 async def page(url, browser=False, auto=False):
     if not valid(url):
         raise HTTPException(400)
@@ -390,14 +425,16 @@ async def page(url, browser=False, auto=False):
         text = await attempt('github', github(url), 10)
         if text:
             return text
+    community = community_host(url)
+    limit = 24 if browser else 4 if community else 9
     r = await attempt('reader', client.post('http://reader:8091/read',
-                      json={'url': url, 'browser': browser}, timeout=24 if browser else 9), 25 if browser else 9)
+                      json={'url': url, 'browser': browser}, timeout=limit), limit)
     if r is not None and r.status_code == 403:
         raise HTTPException(403)
     if r is not None and r.is_success:
         text = r.json()['text']
         shell = empty_shell(text)
-        if auto and not browser and (shell or len(text.strip()) < 320 or
+        if auto and not browser and not community and (shell or len(text.strip()) < 320 or
                 re.search(r'enable javascript|requires javascript|请开启javascript', text[:700], re.I)):
             rendered = await attempt('render', page(url, True), 24)
             if rendered and (shell or len(rendered) > len(text)):
@@ -406,7 +443,7 @@ async def page(url, browser=False, auto=False):
             raise HTTPException(422, 'No readable content. Use another source.')
         print('playwright' if browser else 'firecrawl', r.status_code)
         return text
-    if browser:
+    if browser or community:
         raise HTTPException(502)
     if auto:
         rendered = await attempt('render', page(url, True), 21)
@@ -782,6 +819,13 @@ async def search(request: Request, q: str, categories: str = 'general'):
         try:
             text = await page(url, q.startswith('browser:'), auto=True)
         except HTTPException as exc:
+            if exc.status_code not in (403, 422, 502, 504):
+                raise
+            if community_host(url):
+                thread = thread_key(url)
+                row = await attempt('thread index', indexed_thread(thread), 3) if thread else None
+                print('community read unavailable', exc.status_code, 'exact index match', bool(row))
+                return {'results': [row] if row else [], 'read': True, 'readStatus': 'index' if row else 'blocked'}
             if exc.status_code != 422:
                 raise
             return {'results': [], 'read': True}

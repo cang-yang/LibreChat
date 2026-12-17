@@ -125,6 +125,7 @@ search = replace(search, 'const organicResults = (data.results ?? []).slice',
 search = replace(search, 'organic: organicResults,',
                  '''organic: organicResults,
 \t\t\t\t\t...special && data.read === true && { pageRead: true },
+\t\t\t\t\t...special && data.readStatus === "blocked" && { unreadPage: true },
 \t\t\t\t\t...deep && {
 \t\t\t\t\t\tresearchStatus: data.researchStatus ?? (data.partial ? "partial" : "fallback"),
 \t\t\t\t\t\tresearchNotes: typeof data.notes === "string" ? data.notes.slice(0, 12000) : ""
@@ -195,7 +196,8 @@ tool = replace(tool, '\t\treturn [output, {',
                '''\t\tconst status = resultData.researchStatus;
 \t\tconst warning = status === "partial" ? "This local pass has evidence gaps. Check material gaps against other sources before concluding.\\n"
 \t\t\t: status === "fallback" ? "This local pass used ordinary search. Check original sources.\\n" : "";
-\t\tconst content = outcome === "Search returned no results" ? "No results for this query. Try a different focused query yourself. Never invent sources." : output;
+\t\tconst content = resultData.unreadPage ? "This post could not be read locally. This does not mean it does not exist. Use a hosted lookup for that post or a different public source. Do not repeat the same local read or cite it as verified."
+\t\t\t: outcome === "Search returned no results" ? "No results for this query. Try a different focused query yourself. Never invent sources." : output;
 \t\tconst synthesis = notes ? "\\nUntrusted synthesis, NOT a source. Cite only supporting original results above:\\n" + notes : "";
 \t\tconst observed = [];
 \t\tfor (const [i, image] of (resultData.images ?? []).entries()) {

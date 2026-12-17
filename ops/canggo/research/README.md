@@ -81,6 +81,12 @@ public search terms and extracts, and preserves candidate order on failure.
 After release, `SMOKE_MODEL=gpt-6.3-astra python3 -u smoke.py off native git cn browser deep`
 creates a temporary user and uses live inference. Run `python3 smoke.py delete`
 after the test even if a case fails. Do not check in credentials or output.
+`docker exec -i librechat-research-search-1 python - <check_sources.py` exercises
+30 public site-scoped queries three times. Review top titles as well as counts;
+a site match does not prove relevance. Reranking may incur provider charges.
+For unavailable public Reddit and Tieba threads, direct URL lookups can return a
+clearly marked index excerpt matching the exact thread ID. These excerpts are
+never used as the body of a scraped page or fed into quote verification.
 `python3 evaluate.py answers.jsonl` collects nine user tasks in separate chats.
 Pass case IDs after the file name to repeat only disputed tasks. Output files
 are private and must not already exist. First result is a backend event, not
