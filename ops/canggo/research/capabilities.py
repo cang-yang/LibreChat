@@ -69,7 +69,8 @@ class Routes:
             return False
         if self.refresh_at > time.monotonic() and not self.available('hosted', model):
             return False
-        if self.verified.get(model, 0) > time.monotonic() and self.refresh_at > time.monotonic():
+        # Refresh active routes before expiry. A failed probe never extends the hard TTL.
+        if self.verified.get(model, 0) > time.monotonic() + 900 and self.refresh_at > time.monotonic():
             return True
         if model not in self.probes and len(self.probes) < 2:
             self.probes[model] = asyncio.create_task(self.verify(model))
@@ -80,7 +81,7 @@ class Routes:
         try:
             if model not in (await self.catalog() or set()):
                 return
-            if self.verified.get(model, 0) > time.monotonic():
+            if self.verified.get(model, 0) > time.monotonic() + 900:
                 return
             body = {'model': model, 'store': False, 'stream': True,
                     'input': 'Use hosted web search to look up Python dict.get. Reply in one sentence citing docs.python.org.',

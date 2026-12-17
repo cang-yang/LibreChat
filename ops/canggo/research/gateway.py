@@ -56,24 +56,45 @@ async def attempt(name, task, timeout=9):
         return None
 
 
+SITE = re.compile(r'(?i)(?:^|\s)site:([\w.-]+)(/[^\s]*)?')
+
+
 async def exa(query):
-    r = await client.post('https://mcp.exa.ai/mcp', headers={'Accept': 'application/json, text/event-stream'},
+    scopes = SITE.findall(query)
+    name = 'web_search_advanced_exa' if scopes else 'web_search_exa'
+    args = {'query': query, 'numResults': 6}
+    url = 'https://mcp.exa.ai/mcp'
+    if scopes:
+        url += '?tools=' + name
+        args['includeDomains'] = list(dict.fromkeys(h.lower() for h, _ in scopes))
+        # Keep site paths in the query: a forum's path may be its only subject identifier.
+        if not any(path for _, path in scopes):
+            args['query'] = SITE.sub(' ', query).strip() or query
+    r = await client.post(url, headers={'Accept': 'application/json, text/event-stream'},
                           json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
-                                'params': {'name': 'web_search_exa', 'arguments': {
-                                    'query': query, 'numResults': 6,
-                                    'objective': 'Find direct original evidence and official sources for: ' + query}}})
+                                'params': {'name': name, 'arguments': args}})
     r.raise_for_status()
     body = r.content.decode('utf-8')
     msg = json.loads(next((l[5:] for l in body.split('\n') if l.startswith('data:')), body))
     results = []
     for content in msg['result']['content']:
-        for part in re.split(r'(?m)^Title: ', content.get('text', ''))[1:]:
+        text = content.get('text', '').strip()
+        if text.startswith('{'):
+            for row in json.loads(text).get('results', [])[:6]:
+                link = row.get('url') or row.get('id')
+                if not isinstance(link, str) or not valid(link):
+                    continue
+                snippet = row.get('text') or row.get('summary') or ' '.join(row.get('highlights') or [])
+                results.append({'url': link, 'title': str(row.get('title') or '')[:240],
+                                'content': snippet[:1300], 'engine': 'exa'})
+            continue
+        for part in re.split(r'(?m)^Title: ', text)[1:]:
             link = re.search(r'(?m)^URL: (\S+)', part)
             if link and valid(link[1]):
                 snippet = re.split(r'(?m)^(?:Highlights|Text|Summary):\s*', part, maxsplit=1)
                 results.append({'url': link[1], 'title': part.split('\n')[0][:240], 'engine': 'exa',
                                 'content': snippet[-1][:1300] if len(snippet) > 1 else ''})
-    return results
+    return results[:6]
 
 
 async def searx_search(query, options):
@@ -229,7 +250,7 @@ async def discover(q, params):
     result = local or {}
     groups = [external or [], result.get('results') or []]
     rows = {}
-    scopes = re.findall(r'(?i)(?:^|\s)site:([\w.-]+)(/[^\s]*)?', q)
+    scopes = SITE.findall(q)
     for idx in range(max(map(len, groups))):
         for group in groups:
             if idx >= len(group):
@@ -239,7 +260,8 @@ async def discover(q, params):
                 continue
             u = urlsplit(row['url'])
             if scopes and not any((u.hostname == h.lower() or u.hostname.endswith('.' + h.lower()))
-                                  and u.path.startswith(p) for h, p in scopes):
+                                  and (not p or u.path == p.rstrip('/') or u.path.startswith(p.rstrip('/') + '/'))
+                                  for h, p in scopes):
                 continue
             rows.setdefault((u.hostname, u.path.rstrip('/'), u.query), row)
     ordered = list(rows.values())
@@ -340,6 +362,23 @@ async def github(url):
     return json.dumps(data, ensure_ascii=False)[:50000]
 
 
+def empty_shell(text):
+    if not isinstance(text, str) or not text.strip():
+        return True
+    if re.search(r'(?i)^\s*(?:#{1,4}\s*)?(?:access denied|just a moment\.\.\.|安全验证|'
+                 r'please enable javascript|verify you are human)', text[:240]):
+        return True
+    # Footer links can look like a long page even when no article was extracted.
+    if len(text) <= 12000:
+        body, links = re.subn(r'\[[^\]\n]{0,100}\]\([^\n)]{1,1500}\)', '', text)
+        if links >= 4 and len(body.strip()) < 80 and re.search(
+                r'copyright|privacy|terms|隐私|版权', text, re.I):
+            return True
+        if re.search(r'(?i)page snapshot|### snapshot', text) and re.search(r'```yaml\s*```', text):
+            return True
+    return False
+
+
 async def page(url, browser=False, auto=False):
     if not valid(url):
         raise HTTPException(400)
@@ -353,11 +392,14 @@ async def page(url, browser=False, auto=False):
         raise HTTPException(403)
     if r is not None and r.is_success:
         text = r.json()['text']
-        if auto and not browser and (len(text.strip()) < 320 or
+        shell = empty_shell(text)
+        if auto and not browser and (shell or len(text.strip()) < 320 or
                 re.search(r'enable javascript|requires javascript|请开启javascript', text[:700], re.I)):
             rendered = await attempt('render', page(url, True), 24)
-            if rendered and len(rendered) > len(text):
+            if rendered and (shell or len(rendered) > len(text)):
                 return rendered
+        if shell:
+            raise HTTPException(422, 'No readable content. Use another source.')
         print('playwright' if browser else 'firecrawl', r.status_code)
         return text
     if browser:
@@ -374,7 +416,7 @@ async def page(url, browser=False, auto=False):
     except (httpx.HTTPError, ValueError) as exc:
         raise HTTPException(504 if isinstance(exc, httpx.TimeoutException) else 502) from None
     text = body.get('markdown') or body.get('content') or body.get('text')
-    if not isinstance(text, str) or len(text) < 50:
+    if empty_shell(text) or len(text) < 50:
         raise HTTPException(502)
     print('keenable fallback')
     return text[:65000]
@@ -733,7 +775,12 @@ async def search(request: Request, q: str, categories: str = 'general'):
             return {**fallback, 'read': True, 'partial': True, 'researchStatus': 'fallback'}
     if categories == 'general' and q.startswith(('https://', 'http://', 'browser:')):
         url = q.removeprefix('browser:').strip()
-        text = await page(url, q.startswith('browser:'), auto=True)
+        try:
+            text = await page(url, q.startswith('browser:'), auto=True)
+        except HTTPException as exc:
+            if exc.status_code != 422:
+                raise
+            return {'results': [], 'read': True}
         content = page_excerpt(url, text)
         return {'results': [{'url': url, 'title': urlsplit(url).hostname, 'content': content}],
                 'read': True}

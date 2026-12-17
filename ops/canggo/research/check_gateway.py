@@ -313,7 +313,53 @@ class RankChecks(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(result['reranked'])
 
 
+class SourceChecks(unittest.IsolatedAsyncioTestCase):
+    async def test_scoped_mcp_and_path_boundary(self):
+        rows = [{'title': 'Thread', 'url': 'https://forum.org/app/12/thread', 'highlights': ['evidence']},
+                {'url': 'https://forum.org/app/123/thread'}, {'url': 'https://other.org/app/12'}]
+        reply = {'result': {'content': [{'text': json.dumps({'results': rows})}]}}
+        response = httpx.Response(200, request=httpx.Request('POST', 'https://mcp.exa.ai'),
+                                  text='data: ' + json.dumps(reply))
+        with patch.object(g.client, 'post', AsyncMock(return_value=response)) as post, \
+                patch.object(g, 'searx_search', AsyncMock(return_value={'results': [{'url': 'http:///go/v1/a'}]})), \
+                patch.object(g.routes, 'refresh_at', float('inf')):
+            result = await g.discover('site:forum.org/app/12 item', {})
+        args = post.call_args.kwargs['json']['params']['arguments']
+        self.assertEqual(args['includeDomains'], ['forum.org'])
+        self.assertEqual(args['query'], 'site:forum.org/app/12 item')
+        self.assertEqual([row['content'] for row in result['results']], ['evidence'])
+
+    async def test_footer_is_not_a_page(self):
+        footer = '[Privacy](https://example.org/privacy)' * 8 + ' Copyright'
+        self.assertTrue(g.empty_shell(footer))
+        self.assertTrue(g.empty_shell('Page Snapshot\\n```yaml\n```'))
+        self.assertFalse(g.empty_shell('Actual article. ' * 20 + footer))
+        self.assertFalse(g.empty_shell('Short answer.'))
+        reply = httpx.Response(200, json={'text': footer})
+        with patch.object(g.client, 'post', AsyncMock(side_effect=[
+                reply, httpx.Response(200, json={'text': 'A shorter useful result.'}), reply, reply])) as post:
+            self.assertEqual(await g.page('https://example.org', auto=True), 'A shorter useful result.')
+            with self.assertRaises(g.HTTPException) as exc:
+                await g.page('https://example.org', auto=True)
+            self.assertEqual(exc.exception.status_code, 422)
+            self.assertEqual(post.await_count, 4)
+
+
 class HostedChecks(unittest.IsolatedAsyncioTestCase):
+    async def test_active_route_renews_once_before_expiry(self):
+        model = 'gpt-7'
+        routes = g.Routes(None, 'https://example.org', 'test', [])
+        routes.ids = {model}
+        routes.refresh_at = time.monotonic() + 120
+        routes.verified[model] = time.monotonic() + 60
+        with patch.object(routes, 'verify', AsyncMock()) as verify:
+            self.assertTrue(await routes.native(model))
+            self.assertTrue(await routes.native(model))
+            await routes.probes[model]
+            verify.assert_awaited_once_with(model)
+        routes.ids.clear()
+        self.assertFalse(await routes.native(model))
+
     async def test_streamed_citation_without_final_output(self):
         events = [{'type': 'response.web_search_call.completed'},
                   {'type': 'response.output_text.annotation.added',

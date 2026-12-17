@@ -23,7 +23,9 @@ digest if a new image has since been deployed, then recreate only `api`.
 same server key as this gateway. `LC_NATIVE_SEARCH_MODELS` is the older static
 fallback for other deployments. `LC_RESEARCH_GATEWAY` enables the
 additional tool instructions. The search function accepts plain queries, public
-URLs, `browser:<URL>` and `research:<topic>`. The last mode starts a bounded
+URLs, `browser:<URL>` and `research:<topic>`. Prefer hosted search when available;
+the local function supplies images, public reads and focused follow-ups. The
+last mode is retained for compatibility, not requested by default. It starts a bounded
 investigation with request-local evidence, two concurrent investigations maximum.
 The evidence review checks for outstanding questions and can open up to two
 same-host detail links through the isolated reader. Only links extracted from
@@ -69,7 +71,8 @@ Other model families require explicit approval in the worker list. A rejected
 model gets a cooldown. An empty pool means regular search, not a chat-model
 switch. Native verification runs only on demand for eligible GPT routes with
 a public test query (potentially billable, no chat content). Successful checks
-last six hours in process. Cold requests use local search; HTTP 200 alone does
+last six hours in process; active routes renew on demand in the last 15 minutes.
+Cold requests use local search; HTTP 200 alone does
 not qualify. Normal chat is never replayed. A recognized Responses rejection
 suppresses automatic activation for 15 minutes on that API process.
 `SEARCH_RERANK_MODEL` is optional. Ranking uses the New API rerank endpoint for
@@ -78,7 +81,7 @@ public search terms and extracts, and preserves candidate order on failure.
 After release, `SMOKE_MODEL=gpt-6.3-astra python3 -u smoke.py off native git cn browser deep`
 creates a temporary user and uses live inference. Run `python3 smoke.py delete`
 after the test even if a case fails. Do not check in credentials or output.
-`python3 evaluate.py answers.jsonl` collects six user tasks in separate chats.
+`python3 evaluate.py answers.jsonl` collects nine user tasks in separate chats.
 Pass case IDs after the file name to repeat only disputed tasks. Output files
 are private and must not already exist. First result is a backend event, not
 time to the first helpful sentence.
