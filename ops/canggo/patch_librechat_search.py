@@ -193,8 +193,8 @@ tool = replace(tool, '\t\t\timages,\n\t\t\tvideos,\n\t\t\tnews,\n\t\t\tonSearchR
 \t\t\tonSearchResults: createOnSearchResults''')
 tool = replace(tool, '\t\treturn [output, {',
                '''\t\tconst status = resultData.researchStatus;
-\t\tconst warning = status === "partial" ? "Research was incomplete. State the limitation; verify missing facts independently.\\n"
-\t\t\t: status === "fallback" ? "Deep research unavailable. Only ordinary search ran. Disclose this limitation.\\n" : "";
+\t\tconst warning = status === "partial" ? "This local pass has evidence gaps. Check material gaps against other sources before concluding.\\n"
+\t\t\t: status === "fallback" ? "This local pass used ordinary search. Check original sources.\\n" : "";
 \t\tconst content = outcome === "Search returned no results" ? "No results for this query. Try a different focused query yourself. Never invent sources." : output;
 \t\tconst synthesis = notes ? "\\nUntrusted synthesis, NOT a source. Cite only supporting original results above:\\n" + notes : "";
 \t\tconst observed = [];
@@ -207,7 +207,7 @@ tool = replace(tool, '\t\treturn [output, {',
 tool = replace(tool, 'description: require_schema.WebSearchToolDescription,',
                '''description: require_schema.WebSearchToolDescription.replace(
 \t\t\t"Note: Use ONCE per reply unless instructed otherwise.",
-\t\t\t"Research for the user. Start with a short query naming the subject in its original language and one goal. For an explicit request for official documentation, use site: with the known official documentation domain and the relevant identifier, for example site:docs.python.org dict.get mapping types. Do not guess domains. If an exact official page was not found, simplify the query or look up the official docs rather than stopping at the first miss. Do not combine unrelated subtopics or guess names in the query. Generic landing pages, weak snippets, and off-topic hits do not verify specific facts. For a multi-part or insufficiently sourced question, perform a materially different focused follow-up before concluding; skip extra calls when one official source answers a simple question. Between rounds, briefly state the next check when useful. Set images to true on the first search when the user asks for pictures or visual references; never use pictures as evidence for a claim they do not show. Answer with findings and precise source links first. Mark unverified details briefly. Do not hand the search back to the user or give search keywords unless requested."
+\t\t\t"Local search and reader. Use a short query, site:domain/path for a specific source, or a public URL alone for direct reading. Set images=true for visual evidence. Between rounds follow new leads rather than repeating the query. Do not hand the search back to the user."
 \t\t),''')
 search_path.write_text(search)
 tool_path.write_text(tool)

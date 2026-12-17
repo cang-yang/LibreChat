@@ -6,6 +6,18 @@ jest.mock('librechat-data-provider', () => ({
 }));
 
 describe('web search context', () => {
+  it('uses focused local lookups without mandating a second research pipeline', () => {
+    const env = jest.replaceProperty(process, 'env', { ...process.env, LC_RESEARCH_GATEWAY: 'true' });
+    try {
+      const context = buildWebSearchContext();
+      expect(context).toContain('Prefer provider-hosted web search when available');
+      expect(context).toContain('images=true');
+      expect(context).not.toContain('research:');
+    } finally {
+      env.restore();
+    }
+  });
+
   it('keeps static context free of volatile date replacements', () => {
     const context = buildWebSearchContext();
 

@@ -481,7 +481,7 @@ describe('ActivityPhaseGroup', () => {
       </ActivityPhaseGroup>,
     );
     const notice = screen.getByText(
-      status === 'partial' ? /Research was incomplete/ : /Standard search was used instead/,
+      status === 'partial' ? /This search step left some questions open/ : /Standard search was used instead/,
     );
     expect(screen.getByTestId('activity-phase-panel')).not.toContainElement(notice);
   });
