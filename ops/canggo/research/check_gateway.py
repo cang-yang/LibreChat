@@ -314,6 +314,17 @@ class RankChecks(unittest.IsolatedAsyncioTestCase):
 
 
 class SourceChecks(unittest.IsolatedAsyncioTestCase):
+    async def test_dates_preserve_site_boundaries_even_when_local_engine_ignores_them(self):
+        rows = [{'url': 'https://news.org/other'}, {'url': 'https://forum.org/app/2/post'}]
+        with patch.object(g, 'exa', AsyncMock(return_value=[])) as other, \
+                patch.object(g, 'searx_search', AsyncMock(return_value={'results': rows})), \
+                patch.object(g.routes, 'refresh_at', float('inf')):
+            q = 'site:forum.org/app/2 topic'
+            for window in ('month', 'custom'):
+                found = await g.discover(q, {'time_range': window})
+                self.assertEqual(found['results'], rows[1:])
+            other.assert_not_awaited()
+
     async def test_scoped_mcp_and_path_boundary(self):
         rows = [{'title': 'Thread', 'url': 'https://forum.org/app/12/thread', 'highlights': ['evidence']},
                 {'url': 'https://forum.org/app/123/thread'}, {'url': 'https://other.org/app/12'}]

@@ -238,13 +238,17 @@ async def request_order(query, documents, timeout):
 
 
 async def discover(q, params):
-    if params.get('categories', 'general') != 'general' or params.get('time_range'):
+    if params.get('categories', 'general') != 'general':
         return await searx_search(q, params)
     start = asyncio.get_running_loop().time()
     if routes.refresh_at <= start:
         asyncio.create_task(routes.catalog())
-    external, local = await asyncio.gather(attempt('exa', exa(q), 6),
-                                           attempt('searxng', searx_search(q, params), 10.5))
+    if params.get('time_range'):
+        # Keep date-scoped queries local, but still enforce the source and path below.
+        external, local = [], await searx_search(q, params)
+    else:
+        external, local = await asyncio.gather(attempt('exa', exa(q), 6),
+                                               attempt('searxng', searx_search(q, params), 10.5))
     if not external and local is None:
         raise HTTPException(503)
     result = local or {}
