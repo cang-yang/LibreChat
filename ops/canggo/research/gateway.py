@@ -237,7 +237,26 @@ async def request_order(query, documents, timeout):
     return order
 
 
-async def discover(q, params):
+def prioritize_direct(q, rows):
+    # Prefer exact subject headings to search pages and indexes without changing
+    # the ranker's relative order for other results.
+    def words(s):
+        return ' '.join(re.findall(r'\w+', s.casefold()))
+    subject = words(SITE.sub(' ', q))
+    if len(subject) < 4:
+        return rows
+
+    def priority(row):
+        path = urlsplit(row['url']).path.rstrip('/')
+        if re.search(r'/(?:search|search\.html|search\.php)$', path, re.I):
+            return 2
+        title = words(row.get('title') or '')
+        return 0 if title == subject or title.startswith(subject + ' ') else 1
+
+    return sorted(rows, key=priority)
+
+
+async def discover(q, params, *, retry=True):
     if params.get('categories', 'general') != 'general':
         return await searx_search(q, params)
     start = asyncio.get_running_loop().time()
@@ -270,6 +289,16 @@ async def discover(q, params):
             rows.setdefault((u.hostname, u.path.rstrip('/'), u.query), row)
     ordered = list(rows.values())
     remaining = 11 - (asyncio.get_running_loop().time() - start)
+    if not ordered and retry and len(scopes) == 1 and scopes[0][1] and remaining > 1:
+        # Some indexes drop a leading site:path operator. Keep the exact scope,
+        # quoted terms and source restrictions, and share the original deadline.
+        match = SITE.match(q)
+        if match and q[match.end():].strip() and not re.search(r'\bOR\b|\|', q):
+            alternate = q[match.end():].strip() + ' ' + match[0].strip()
+            recovered = await attempt('scope retry', discover(alternate, params, retry=False),
+                                      min(remaining, 4))
+            if recovered and recovered.get('results'):
+                return recovered
     order = None
     if rank_model and len(ordered) > 1 and remaining > .5:
         docs = [f"{row.get('title') or ''}\n{row.get('content') or ''}"[:600] for row in ordered[:16]]
@@ -278,7 +307,7 @@ async def discover(q, params):
             ordered = [ordered[i] for i in order] + ordered[len(order):]
     print('search exa=%d local=%d merged=%d ranked=%s' % (
         len(groups[0]), len(groups[1]), len(ordered), bool(order)))
-    return {**result, 'results': ordered, 'reranked': bool(order)}
+    return {**result, 'results': prioritize_direct(q, ordered), 'reranked': bool(order)}
 
 
 def source_view(text, fragment):

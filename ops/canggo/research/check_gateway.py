@@ -314,6 +314,25 @@ class RankChecks(unittest.IsolatedAsyncioTestCase):
 
 
 class SourceChecks(unittest.IsolatedAsyncioTestCase):
+    def test_exact_heading_before_search_form(self):
+        index = {'url': 'https://docs.org/search?q=write', 'title': 'Search'}
+        article = {'url': 'https://docs.org/wal', 'title': 'Write-Ahead Logging - Docs'}
+        other = {'url': 'https://docs.org/guide', 'title': 'Guide'}
+        self.assertEqual(g.prioritize_direct('site:docs.org write ahead logging',
+                                           [index, other, article]), [article, other, index])
+
+    async def test_retry_maintains_source_scope_and_stops_once(self):
+        rows = [{'url': 'https://other.org/app/12/post'}, {'url': 'https://forum.org/app/12/post'}]
+        with patch.object(g, 'exa', AsyncMock(return_value=[])), \
+                patch.object(g, 'searx_search', AsyncMock(side_effect=[
+                    {'results': rows[:1]}, {'results': rows}, {}, {}])) as local, \
+                patch.object(g.routes, 'refresh_at', float('inf')):
+            q = 'site:forum.org/app/12 "a b"'
+            self.assertEqual((await g.discover(q, {}))['results'], rows[1:])
+            self.assertEqual(local.await_args.args[0], '"a b" site:forum.org/app/12')
+            self.assertEqual((await g.discover(q, {}))['results'], [])
+            self.assertEqual(local.await_count, 4)
+
     async def test_community_fallback_is_exact_and_never_passes_for_a_page_read(self):
         url = 'https://tieba.baidu.com/p/123456?x=private'
         rows = [{'url': 'https://tieba.baidu.com/p/1234567', 'content': 'wrong thread ' * 10},
