@@ -2128,6 +2128,7 @@ const initializeClientWithProvider = async ({
 
   const eventHandlers = getDefaultHandlers({
     res,
+    artifactPromises,
     contentParts,
     stepMap,
     toolInputValidationErrors,

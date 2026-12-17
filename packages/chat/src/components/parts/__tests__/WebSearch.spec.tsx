@@ -11,7 +11,7 @@ import { GeneratedToolLabelContext } from '../../../react/parts/disclosure';
 import { createMessagePartsHost } from '../../../__fixtures__/partsHost';
 import { MessagePartsHostProvider } from '../../../react/host';
 import { initEnglish } from '../../../__fixtures__/i18n';
-import WebSearch from '../WebSearch';
+import WebSearch, { HostedSearch } from '../WebSearch';
 
 function render(node: ReactElement) {
   return renderBare(
@@ -33,6 +33,16 @@ function attachment(turn: number, organic: ValidSource[]): TAttachment {
 }
 
 describe('WebSearch', () => {
+  it('keeps hosted citations separate from the local search with turn zero', () => {
+    const hosted = {
+      type: Tools.web_search,
+      toolCallId: 'hosted_search_1',
+      web_search: { hostedActions: 3, organic: [source('https://example.com/doc', 'Docs')] },
+    } as TAttachment;
+    render(<HostedSearch attachments={[attachment(0, []), hosted]} />);
+    fireEvent.click(screen.getByRole('button', { name: /3 steps completed/ }));
+    expect(screen.getByRole('link')).toHaveAttribute('href', 'https://example.com/doc');
+  });
   it('shows only the turn its attachments own', () => {
     render(
       <WebSearch

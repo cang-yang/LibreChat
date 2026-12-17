@@ -4242,6 +4242,7 @@
   "com_ui_web_search_source": "{{count}} source",
   "com_ui_web_search_sources": "{{count}} sources",
   "com_ui_web_searched": "Searched the web",
+  "com_ui_hosted_search_actions": "Web research · {{count}} steps completed",
   "com_ui_web_searching": "Searching the web",
   "com_ui_web_searching_again": "Searching the web again",
   "com_ui_workspace_changes": "Workspace changes",

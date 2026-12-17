@@ -27,6 +27,7 @@ export type ResultReference = {
   attribution?: string;
 };
 export interface SearchResultData {
+  hostedActions?: number;
   turn?: number;
   organic?: ProcessedOrganic[];
   topStories?: ProcessedTopStory[];

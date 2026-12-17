@@ -64,7 +64,7 @@ ARG VITE_MCP_SANDBOX_URL=
 RUN \
     # React client build with configurable memory
     NODE_OPTIONS="--max-old-space-size=${NODE_MAX_OLD_SPACE_SIZE}" npm run frontend && \
-    node --test ops/canggo/test-codex-image-repair.cjs && \
+    node --test ops/canggo/test-codex-image-repair.cjs ops/canggo/test-hosted-search.cjs && \
     node ops/canggo/test-search-upgrade.cjs && \
     (cd api && ../node_modules/.bin/jest --runInBand --runTestsByPath \
       app/clients/tools/structured/specs/imageTools-agent.spec.js \

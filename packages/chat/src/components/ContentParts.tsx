@@ -57,6 +57,7 @@ import { getPartKeyIndex, isEmptyTextPart } from '../core/content';
 import { advanceRenderIdentity } from '../core/parts/identity';
 import { AppSuppressionContext } from '../react/parts/apps';
 import ActivityPhaseGroup from './parts/ActivityPhaseGroup';
+import { HostedSearch } from './parts/WebSearch';
 import { sameItems, sameMap, sameSet } from '../core/same';
 import { hasPendingApprovalInPart } from '../core/pending';
 import { AGENT_STYLE_TOOLS } from '../core/parts/routing';
@@ -1631,6 +1632,9 @@ export const ContentParts: NamedExoticComponent<ContentPartsProps> = memo(functi
         <MediaContext.Provider value={media}>
           <ReasoningDisclosureContext.Provider value={reasoningDisclosures}>
             <ToolDisclosureContext.Provider value={toolDisclosures}>
+              {!props.edit && !isCreatedByUser && (
+                <HostedSearch attachments={attachments} isSubmitting={isSubmitting} />
+              )}
               {!props.edit &&
                 renderSources != null &&
                 hasParallelLanes(props.content, props.laneGroups) && (

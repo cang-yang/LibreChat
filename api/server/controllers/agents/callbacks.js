@@ -1,4 +1,5 @@
 const { nanoid } = require('nanoid');
+const { hostedSearchObserver } = require('./hostedSearch');
 const { logger } = require('@librechat/data-schemas');
 const {
   Tools,
@@ -325,6 +326,7 @@ async function maybeEmitSandboxStarting(emitForJob, data, metadata) {
  */
 function getDefaultHandlers({
   res,
+  artifactPromises,
   aggregateContent,
   contentParts = null,
   stepMap = null,
@@ -818,6 +820,29 @@ function getDefaultHandlers({
     };
   }
 
+  if (process.env.LC_RESEARCH_GATEWAY === 'true' && artifactPromises && !eventChildActivity) {
+    const collect = hostedSearchObserver({
+      artifacts: artifactPromises,
+      publish: (attachment) => writeAttachment(res, streamId, attachment, jobCreatedAt),
+    });
+    const observe = (message, metadata) => {
+      try {
+        collect(message, metadata);
+      } catch {
+        logger.warn('[hostedSearch] Unable to publish a search update');
+      }
+    };
+    // An observer, not the SDK stream dispatcher. Leave text aggregation to the SDK.
+    handlers[GraphEvents.CHAT_MODEL_STREAM] = {
+      handle: (_event, data, metadata) => observe(data?.chunk, metadata),
+    };
+    const end = handlers[GraphEvents.CHAT_MODEL_END];
+    const handleEnd = end.handle.bind(end);
+    end.handle = async (event, data, metadata, graph) => {
+      await handleEnd(event, data, metadata, graph);
+      observe(data?.output, metadata);
+    };
+  }
   return handlers;
 }
 

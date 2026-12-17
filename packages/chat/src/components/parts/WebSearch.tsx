@@ -116,6 +116,33 @@ export type WebSearchCallProps = Omit<
   'searchResults' | 'headerSlot' | 'renderStackedFavicons' | 'renderVerticals' | 'renderFailedCall'
 >;
 
+export function HostedSearch({
+  attachments,
+  isSubmitting,
+}: {
+  attachments?: TAttachment[];
+  isSubmitting?: boolean;
+}): ReactNode {
+  const localize = useLocalize();
+  const hosted = attachments?.findLast(
+    (a) => a.type === Tools.web_search && a.toolCallId?.startsWith('hosted_search_'),
+  );
+  const count = hosted?.web_search?.hostedActions;
+  if (!hosted || !count) return null;
+  return (
+    <div data-testid="hosted-search">
+      <WebSearch
+        attachments={[hosted]}
+        args={{ intent: localize('com_ui_hosted_search_actions', { count }) }}
+        initialProgress={1}
+        isSubmitting={Boolean(isSubmitting)}
+        isLast={false}
+        runStepStatus="completed"
+      />
+    </div>
+  );
+}
+
 export default function WebSearch({
   initialProgress: progress = 0.1,
   isSubmitting,
