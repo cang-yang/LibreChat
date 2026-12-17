@@ -8,8 +8,10 @@ import os
 import re
 import secrets
 from collections import OrderedDict
+from email.utils import parsedate_to_datetime
 from hashlib import sha256
 from pathlib import Path
+from time import time
 from urllib.parse import urlsplit, unquote, urljoin
 
 import httpx
@@ -33,7 +35,17 @@ heavy = asyncio.Semaphore(2)
 git_slots = asyncio.Semaphore(3)
 vision_slots = asyncio.Semaphore(2)
 provider_file = Path('/run/discovery/keys.json')
-provider_keys = json.loads(provider_file.read_text()) if provider_file.is_file() else {}
+
+
+def key_pool(value):
+    items = value if isinstance(value, list) else [value]
+    return tuple(dict.fromkeys(item.strip() for item in items
+                               if isinstance(item, str) and re.fullmatch(r'[!-~]+', item.strip())))
+
+
+provider_keys = {name: key_pool(value) for name, value in json.loads(provider_file.read_text()).items()
+                 if name in ('exa', 'keenable')} if provider_file.is_file() else {}
+next_slot = {}
 retry_at = {}
 recent_scoped = OrderedDict()
 
@@ -66,22 +78,49 @@ async def attempt(name, task, timeout=9):
 SITE = re.compile(r'(?i)(?:^|\s)site:([\w.-]+)(/[^\s]*)?')
 
 
+def select_slot(provider, now):
+    if now < retry_at.get(provider, 0):
+        return None
+    pool = provider_keys.get(provider, ())
+    # Single event loop: advance before the first await, even for concurrent queries.
+    for offset in range(len(pool)):
+        index = (next_slot.get(provider, 0) + offset) % len(pool)
+        if now >= retry_at.get((provider, index), 0):
+            next_slot[provider] = (index + 1) % len(pool)
+            return index
+    return None
+
+
+def cooldown_seconds(delay):
+    if re.fullmatch(r'[0-9]{1,10}', delay):
+        return max(60, int(delay))
+    if delay:
+        try:
+            return max(60, int(parsedate_to_datetime(delay).timestamp() - time()) + 1)
+        except (TypeError, ValueError, OverflowError, OSError):
+            pass
+    return 900
+
+
 async def provider_request(provider, endpoint, payload):
     # Only send each key to its fixed provider. Never log arguments or response bodies.
-    token = provider_keys.get(provider)
     clock = asyncio.get_running_loop().time
-    if not token or clock() < retry_at.get(provider, 0):
+    index = select_slot(provider, clock())
+    if index is None:
         return None
+    token = provider_keys[provider][index]
     origin = {'exa': 'https://api.exa.ai', 'keenable': 'https://api.keenable.ai/v1'}[provider]
     start = clock()
     r = await client.post(origin + endpoint, headers={'X-API-Key': token},
                           json=payload, follow_redirects=False, timeout=5)
-    print('provider', provider, endpoint, r.status_code, 'ms', int((clock() - start) * 1000))
+    print('provider', provider, endpoint, r.status_code, 'ms', int((clock() - start) * 1000),
+          'slot', index + 1)
     if r.status_code in (401, 402, 403, 429):
-        delay = r.headers.get('retry-after', '').strip()
-        seconds = max(60, min(int(delay), 86400)) if re.fullmatch(r'[0-9]{1,9}', delay) else 900
-        retry_at[provider] = clock() + seconds
-        print(provider, 'cooldown', seconds)
+        seconds = cooldown_seconds(r.headers.get('retry-after', '').strip())
+        # Invalid credentials affect one slot; respect quota and access limits across the pool.
+        scope = (provider, index) if r.status_code == 401 else provider
+        retry_at[scope] = max(retry_at.get(scope, 0), clock() + seconds)
+        print(provider, 'cooldown', seconds, 'slot', index + 1 if scope != provider else 'all')
         return None
     r.raise_for_status()
     return r.json()['results']

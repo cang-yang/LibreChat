@@ -6,8 +6,8 @@ value. Do not store provider credentials there. The parent `.env` supplies the
 existing `LC_NEW_API_KEY`. No public port or additional chat endpoint is needed.
 
 For authenticated web results, create `research/.providers/keys.json` on the
-server only, with optional `exa` and `keenable` string keys. Use a dedicated
-free account for each, no payment method or automatic top-up. Use root:65534
+server only. `exa` and `keenable` each accept a single key or a list of
+authorized keys. Disable automatic top-up for free-tier use. Use root:65534
 ownership, mode 0710 for the directory and 0440 for the file. Only `search`
 mounts this directory, read-only. Recreate `search` after a key change.
 Without the file, discovery uses SearXNG alone. Never put keys in build
@@ -59,8 +59,11 @@ reads and `research:` requests never start a parallel image lookup.
 
 Ordinary web queries go to SearXNG and the configured providers in parallel.
 One such lookup can consume one Exa Auto and one Keenable search request.
-Date-limited, local-only and image queries stay on SearXNG. A 401, 402, 403 or
-429 pauses only that provider; there is no account rotation or anonymous retry.
+Date-limited, local-only and image queries stay on SearXNG. Each worker
+distributes requests round-robin across distinct configured keys, starting
+with slot 1 on restart. A 401 pauses only the affected slot; a 402, 403 or
+429 pauses the whole provider. No failed call is replayed with another key.
+Provider logs include one-based slot numbers, never key text.
 Page reads use an isolated reader via a public-only proxy with authenticated
 Keenable as fallback. Only send public queries and URLs to search providers.
 Public GitHub links use anonymous

@@ -318,6 +318,39 @@ class SourceChecks(unittest.IsolatedAsyncioTestCase):
         g.recent_scoped.clear()
         self.enterContext(patch.object(g, 'retry_at', {}))
         self.enterContext(patch.object(g, 'provider_keys', {}))
+        self.enterContext(patch.object(g, 'next_slot', {}))
+
+    async def test_round_robin_concurrent_queries_one_request_each(self):
+        g.provider_keys['exa'] = g.key_pool(['first', ' second ', None, '', 'third', 'first'])
+        sent = []
+        async def handle(request):
+            sent.append(request.headers['X-API-Key'])
+            await asyncio.sleep(0)
+            return httpx.Response(200, json={'results': []})
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as c:
+            with patch.object(g, 'client', c):
+                await asyncio.gather(*(g.exa(str(i)) for i in range(12)))
+        self.assertEqual(sent, ['first', 'second', 'third'] * 4)
+        self.assertEqual(g.key_pool('original'), ('original',))
+        self.assertEqual(g.key_pool([None, ' ', 'wrong\nheader']), ())
+
+    async def test_unauthorized_slot_recovers_without_replay(self):
+        g.provider_keys['exa'] = ('first', 'second', 'third')
+        with patch.object(g.client, 'post', AsyncMock(return_value=httpx.Response(401))) as post:
+            self.assertIsNone(await g.exa('one'))
+            post.assert_awaited_once()
+        now = time.monotonic()
+        self.assertEqual([g.select_slot('exa', now) for _ in range(4)], [1, 2, 1, 2])
+        self.assertEqual(g.select_slot('exa', now + 1000), 0)
+        for slot in range(3):
+            g.retry_at['exa', slot] = now + 10
+        self.assertIsNone(g.select_slot('exa', now))
+
+    def test_http_date_cooldown(self):
+        with patch.object(g, 'time', return_value=0):
+            self.assertEqual(g.cooldown_seconds('Thu, 01 Jan 1970 02:00:00 GMT'), 7201)
+        self.assertEqual(g.cooldown_seconds('invalid'), 900)
+        self.assertEqual(g.cooldown_seconds('172800'), 172800)
 
     async def test_recent_results_only_backstop_identical_undated_scope(self):
         q = 'site:forum.org example'
@@ -355,7 +388,7 @@ class SourceChecks(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(local.await_count, 4)
 
     async def test_quota_cooldown_and_local_only_checks(self):
-        g.provider_keys.update(exa='test', keenable='other')
+        g.provider_keys.update(exa=('test', 'second', 'third'), keenable=('other',))
         with patch.object(g.client, 'post', AsyncMock(return_value=httpx.Response(
                     429, headers={'retry-after': '7200'}))) as post:
             self.assertIsNone(await g.exa('one'))
@@ -408,7 +441,7 @@ class SourceChecks(unittest.IsolatedAsyncioTestCase):
             other.assert_not_awaited()
 
     async def test_scoped_exa_and_path_boundary(self):
-        g.provider_keys['exa'] = 'account'
+        g.provider_keys['exa'] = ('account',)
         rows = [{'title': 'Thread', 'url': 'https://forum.org/app/12/thread', 'highlights': ['evidence']},
                 {'url': 'https://forum.org/app/123/thread'}, {'url': 'https://other.org/app/12'}]
         response = httpx.Response(200, request=httpx.Request('POST', 'https://api.exa.ai/search'),
@@ -425,7 +458,7 @@ class SourceChecks(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([row['content'] for row in result['results']], ['evidence'])
 
     async def test_independent_providers_recover_and_keep_scope(self):
-        g.provider_keys.update(exa='account', keenable='other')
+        g.provider_keys.update(exa=('account', 'second'), keenable=('other',))
         def handle(request):
             self.assertNotIn('account', str(request.url))
             if request.url.host == 'api.exa.ai':
@@ -447,7 +480,7 @@ class SourceChecks(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('keenable', g.retry_at)
 
     async def test_fetch_reads_nested_results_and_rejects_page_errors(self):
-        g.provider_keys['keenable'] = 'reader-only'
+        g.provider_keys['keenable'] = ('reader-only',)
         async def fetch(url, **kw):
             if url.startswith('http://reader:'):
                 self.assertNotIn('headers', kw)
