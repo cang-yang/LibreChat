@@ -82,7 +82,8 @@ After release, `SMOKE_MODEL=gpt-6.3-astra python3 -u smoke.py off native git cn 
 creates a temporary user and uses live inference. Run `python3 smoke.py delete`
 after the test even if a case fails. Do not check in credentials or output.
 `docker exec -i librechat-research-search-1 python - <check_sources.py` exercises
-30 public site-scoped queries three times. Review top titles as well as counts;
+30 public site-scoped queries three times using local sources only (no Exa quota).
+Review top titles as well as counts;
 a site match does not prove relevance. Reranking may incur provider charges.
 For unavailable public Reddit and Tieba threads, direct URL lookups can return a
 clearly marked index excerpt matching the exact thread ID. These excerpts are

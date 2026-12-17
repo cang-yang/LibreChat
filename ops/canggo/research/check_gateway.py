@@ -314,6 +314,25 @@ class RankChecks(unittest.IsolatedAsyncioTestCase):
 
 
 class SourceChecks(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        g.recent_scoped.clear()
+
+    async def test_recent_results_only_backstop_identical_undated_scope(self):
+        q = 'site:forum.org example'
+        with patch.object(g, 'exa', AsyncMock(return_value=[])), \
+                patch.object(g, 'searx_search', AsyncMock(return_value={})) as local, \
+                patch.object(g.routes, 'refresh_at', float('inf')):
+            local.return_value = {'results': [{'url': 'https://forum.org/a', 'content': 'Example'}]}
+            await g.discover(q, {})
+            local.return_value = {}
+            self.assertIn('Recent search index', (await g.discover(q, {}))['results'][0]['content'])
+            for params in [{'safesearch': 2}, {'local_only': '1'}, {'time_range': 'day'}]:
+                self.assertEqual((await g.discover(q, params))['results'], [])
+            self.assertEqual((await g.discover(q + ' 2', {}))['results'], [])
+            key = next(iter(g.recent_scoped))
+            g.recent_scoped[key] = (0, [])
+            self.assertEqual((await g.discover(q, {}))['results'], [])
+
     def test_exact_heading_before_search_form(self):
         index = {'url': 'https://docs.org/search?q=write', 'title': 'Search'}
         article = {'url': 'https://docs.org/wal', 'title': 'Write-Ahead Logging - Docs'}
@@ -329,9 +348,23 @@ class SourceChecks(unittest.IsolatedAsyncioTestCase):
                 patch.object(g.routes, 'refresh_at', float('inf')):
             q = 'site:forum.org/app/12 "a b"'
             self.assertEqual((await g.discover(q, {}))['results'], rows[1:])
-            self.assertEqual(local.await_args.args[0], '"a b" site:forum.org/app/12')
-            self.assertEqual((await g.discover(q, {}))['results'], [])
+            self.assertEqual(local.await_args.args[0], 'site:forum.org 12 "a b"')
+            self.assertEqual((await g.discover(q + ' other', {}))['results'], [])
             self.assertEqual(local.await_count, 4)
+
+    async def test_quota_cooldown_and_local_only_checks(self):
+        with patch.object(g, 'exa_retry_at', 0), \
+                patch.object(g.client, 'post', AsyncMock(return_value=httpx.Response(
+                    429, headers={'retry-after': '7200'}))) as post:
+            self.assertEqual(await g.exa('one'), [])
+            self.assertGreater(g.exa_retry_at, time.monotonic() + 7100)
+            self.assertEqual(await g.exa('two'), [])
+            post.assert_awaited_once()
+        with patch.object(g, 'exa', AsyncMock()) as external, \
+                patch.object(g, 'searx_search', AsyncMock(return_value={})), \
+                patch.object(g.routes, 'refresh_at', float('inf')):
+            await g.discover('test', {'local_only': '1'})
+            external.assert_not_called()
 
     async def test_community_fallback_is_exact_and_never_passes_for_a_page_read(self):
         url = 'https://tieba.baidu.com/p/123456?x=private'

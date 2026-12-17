@@ -48,10 +48,10 @@ async def run():
         for repeat in range(3):
             for scope, topic in CASES:
                 start = time.monotonic()
-                data = {'round': repeat, 'topic': topic, 'scope': scope}
+                data = {'round': repeat, 'topic': topic, 'scope': scope, 'local_only': True}
                 try:
                     response = await client.get('/search', params={'q': f'site:{scope} {topic}',
-                                                                'language': 'all', 'safesearch': 1})
+                                                                'language': 'all', 'safesearch': 1, 'local_only': '1'})
                     response.raise_for_status()
                     rows = response.json()['results'][:8]
                     urls = [urlsplit(r['url']) for r in rows]

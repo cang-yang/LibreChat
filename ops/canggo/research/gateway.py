@@ -7,6 +7,8 @@ import logging
 import os
 import re
 import secrets
+from collections import OrderedDict
+from hashlib import sha256
 from urllib.parse import urlsplit, unquote, urljoin
 
 import httpx
@@ -29,6 +31,8 @@ routes = Routes(client, os.environ['OPENAI_BASE_URL'], os.environ['OPENAI_API_KE
 heavy = asyncio.Semaphore(2)
 git_slots = asyncio.Semaphore(3)
 vision_slots = asyncio.Semaphore(2)
+exa_retry_at = 0.0
+recent_scoped = OrderedDict()
 
 
 def valid(url):
@@ -60,6 +64,9 @@ SITE = re.compile(r'(?i)(?:^|\s)site:([\w.-]+)(/[^\s]*)?')
 
 
 async def exa(query):
+    global exa_retry_at
+    if asyncio.get_running_loop().time() < exa_retry_at:
+        return []
     scopes = SITE.findall(query)
     name = 'web_search_advanced_exa' if scopes else 'web_search_exa'
     args = {'query': query, 'numResults': 6}
@@ -73,6 +80,12 @@ async def exa(query):
     r = await client.post(url, headers={'Accept': 'application/json, text/event-stream'},
                           json={'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call',
                                 'params': {'name': name, 'arguments': args}})
+    if r.status_code == 429:
+        delay = r.headers.get('retry-after', '').strip()
+        seconds = max(60, min(int(delay), 86400)) if re.fullmatch(r'[0-9]{1,9}', delay) else 900
+        exa_retry_at = asyncio.get_running_loop().time() + seconds
+        print('exa cooldown', seconds)
+        return []
     r.raise_for_status()
     body = r.content.decode('utf-8')
     msg = json.loads(next((l[5:] for l in body.split('\n') if l.startswith('data:')), body))
@@ -148,7 +161,8 @@ async def inspect_images(q, rows, model):
         'Exclude unrelated images, cluttered collages, web UI unless requested, ambiguous groups and '
         'unidentifiable close-ups. Do not identify people from faces. For illustrated characters prefer '
         'a clear view; describe visible hair, clothes, expression or pose, not plot. Never guess based '
-        'on title or query. Do not invent colors from monochrome art. Write in the query language. '
+        'on title or query. Omit color claims for monochrome, tinted, washed-out or ambiguous art. '
+        'Do not infer canonical features from lighting or alternate depictions. Write in the query language. '
         'Return [] if none qualify.')
     r = await client.post(routes.base + '/chat/completions', headers=routes.auth,
                           json={'model': model, 'stream': False, 'max_tokens': 900,
@@ -250,55 +264,77 @@ def prioritize_direct(q, rows):
         path = urlsplit(row['url']).path.rstrip('/')
         if re.search(r'/(?:search|search\.html|search\.php)$', path, re.I):
             return 2
-        title = words(row.get('title') or '')
+        title = words(str(row.get('title') or ''))
         return 0 if title == subject or title.startswith(subject + ' ') else 1
 
     return sorted(rows, key=priority)
 
 
-async def discover(q, params, *, retry=True):
+async def discover(q, params):
     if params.get('categories', 'general') != 'general':
         return await searx_search(q, params)
     start = asyncio.get_running_loop().time()
     if routes.refresh_at <= start:
         asyncio.create_task(routes.catalog())
-    if params.get('time_range'):
+    if params.get('time_range') or params.get('local_only') == '1':
         # Keep date-scoped queries local, but still enforce the source and path below.
         external, local = [], await searx_search(q, params)
     else:
         external, local = await asyncio.gather(attempt('exa', exa(q), 6),
                                                attempt('searxng', searx_search(q, params), 10.5))
-    if not external and local is None:
-        raise HTTPException(503)
+    unavailable = not external and local is None
     result = local or {}
     groups = [external or [], result.get('results') or []]
-    rows = {}
     scopes = SITE.findall(q)
+    cache_key = None
+    if scopes and not params.get('time_range') and params.get('local_only') != '1':
+        # Retain only public index entries and a digest, never the raw request.
+        options = tuple(params.get(k) for k in ('language', 'safesearch', 'engines', 'pageno'))
+        cache_key = sha256(json.dumps([q, options]).encode()).digest()
+        while recent_scoped and next(iter(recent_scoped.values()))[0] <= start:
+            recent_scoped.popitem(last=False)
+    def matches(row):
+        if not valid(row.get('url') or ''):
+            return False
+        u = urlsplit(row['url'])
+        return not scopes or any(
+            (u.hostname == h.lower() or u.hostname.endswith('.' + h.lower()))
+            and (not p or u.path == p.rstrip('/') or u.path.startswith(p.rstrip('/') + '/'))
+            for h, p in scopes)
+
+    # Some engines ignore a site operator with a path. Use the path's identifiers
+    # as search terms, then enforce the original path on every candidate.
+    remaining = 11 - (asyncio.get_running_loop().time() - start)
+    if len(scopes) == 1 and scopes[0][1] and remaining > 1 and not any(
+            matches(row) for group in groups for row in group):
+        host, path = scopes[0]
+        terms = SITE.sub(' ', q).strip()
+        if terms and not re.search(r'\bOR\b|\|', terms):
+            identifiers = ' '.join(dict.fromkeys(token for token in re.findall(r'[\w-]+', path)
+                                                 if token.lower() not in ('app', 'discussions', 'r')))
+            alternate = f'site:{host} {identifiers} {terms}'
+            recovered = await attempt('scope retry', searx_search(alternate, params), min(remaining, 4))
+            if recovered:
+                groups[1] = recovered.get('results') or []
+    rows = {}
     for idx in range(max(map(len, groups))):
         for group in groups:
             if idx >= len(group):
                 continue
             row = group[idx]
-            if not valid(row.get('url', '')):
+            if not matches(row):
                 continue
             u = urlsplit(row['url'])
-            if scopes and not any((u.hostname == h.lower() or u.hostname.endswith('.' + h.lower()))
-                                  and (not p or u.path == p.rstrip('/') or u.path.startswith(p.rstrip('/') + '/'))
-                                  for h, p in scopes):
-                continue
             rows.setdefault((u.hostname, u.path.rstrip('/'), u.query), row)
     ordered = list(rows.values())
+    if not ordered and cache_key in recent_scoped:
+        _, cached = recent_scoped[cache_key]
+        print('scoped search recovered from recent index')
+        return {'results': [{**row, 'content': 'Recent search index (up to 5 minutes old): '
+                              + row['content']} for row in cached], 'reranked': True}
+    if unavailable and not ordered:
+        raise HTTPException(503)
     remaining = 11 - (asyncio.get_running_loop().time() - start)
-    if not ordered and retry and len(scopes) == 1 and scopes[0][1] and remaining > 1:
-        # Some indexes drop a leading site:path operator. Keep the exact scope,
-        # quoted terms and source restrictions, and share the original deadline.
-        match = SITE.match(q)
-        if match and q[match.end():].strip() and not re.search(r'\bOR\b|\|', q):
-            alternate = q[match.end():].strip() + ' ' + match[0].strip()
-            recovered = await attempt('scope retry', discover(alternate, params, retry=False),
-                                      min(remaining, 4))
-            if recovered and recovered.get('results'):
-                return recovered
     order = None
     if rank_model and len(ordered) > 1 and remaining > .5:
         docs = [f"{row.get('title') or ''}\n{row.get('content') or ''}"[:600] for row in ordered[:16]]
@@ -307,7 +343,15 @@ async def discover(q, params, *, retry=True):
             ordered = [ordered[i] for i in order] + ordered[len(order):]
     print('search exa=%d local=%d merged=%d ranked=%s' % (
         len(groups[0]), len(groups[1]), len(ordered), bool(order)))
-    return {**result, 'results': prioritize_direct(q, ordered), 'reranked': bool(order)}
+    ordered = prioritize_direct(q, ordered)
+    if cache_key and ordered:
+        recent_scoped.pop(cache_key, None)
+        recent_scoped[cache_key] = (asyncio.get_running_loop().time() + 300, [
+            {'url': row['url'], 'title': str(row.get('title') or '')[:240],
+             'content': str(row.get('content') or '')[:1300]} for row in ordered[:8]])
+        if len(recent_scoped) > 64:
+            recent_scoped.popitem(last=False)
+    return {**result, 'results': ordered, 'reranked': bool(order)}
 
 
 def source_view(text, fragment):
